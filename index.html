@@ -182,7 +182,13 @@ svg.courbe{width:100%;height:180px;margin-top:12px;overflow:visible}
   <div class="entete"><span class="marque">Réglages</span></div>
   <div class="carte reglage">
     <h2>Brancher l'appli <span class="main">une seule fois</span></h2>
-    <p class="petit">Le plus simple : ouvre le lien de réglage que Claude t'a donné, tout se remplit seul. Sinon, colle les deux valeurs ici.</p>
+    <p class="petit">Sur l'iPhone : touche le bouton, vise le QR code affiché sur l'ordinateur, c'est branché. L'icône de ton écran d'accueil reste la même.</p>
+    <div class="actions"><button class="btn noir" id="r-scanner">Scanner le QR code</button></div>
+    <div id="scan" style="display:none;margin-top:12px;position:relative;border-radius:16px;overflow:hidden;background:#000">
+      <video id="scan-video" playsinline muted style="width:100%;display:block"></video>
+      <button class="btn clair" id="scan-fermer" style="position:absolute;top:10px;right:10px">Fermer</button>
+    </div>
+    <p class="petit">Sinon, colle les deux valeurs ici.</p>
     <label for="r-url">Adresse du script Google (finit par /exec)</label>
     <input id="r-url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false">
     <label for="r-jeton">Phrase secrète</label>
@@ -461,6 +467,36 @@ function montrerQR() {
   const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js'; s.onload = dessiner; document.head.appendChild(s);
 }
 if (new URLSearchParams(location.search).has('qr')) { aller('reglages'); montrerQR(); }
+
+// ---------- Scanner le QR code DANS l'appli (garde l'icône déjà épinglée sur l'écran d'accueil) ----------
+let flux = null;
+function arreterScan() { if (flux) flux.getTracks().forEach(p => p.stop()); flux = null; $('#scan').style.display = 'none'; }
+async function scanner() {
+  const m = $('#r-msg'); m.className = 'msg'; m.textContent = '';
+  try {
+    if (!window.jsQR) await new Promise((ok, ko) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js'; s.onload = ok; s.onerror = ko; document.head.appendChild(s); });
+    flux = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+  } catch (e) { m.className = 'msg err'; m.textContent = "Caméra impossible à ouvrir : autorise-la quand l'iPhone le demande, puis réessaie."; return; }
+  const v = $('#scan-video'); v.srcObject = flux; $('#scan').style.display = 'block'; await v.play();
+  const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
+  const lire = () => {
+    if (!flux) return;
+    if (v.videoWidth) {
+      c.width = v.videoWidth; c.height = v.videoHeight; x.drawImage(v, 0, 0);
+      const q = jsQR(x.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+      const h = q && q.data.includes('#') ? new URLSearchParams(q.data.split('#')[1]) : null;
+      if (h && h.get('u') && h.get('j')) {
+        localStorage.setItem('naab_url', h.get('u')); localStorage.setItem('naab_jeton', h.get('j'));
+        arreterScan(); m.className = 'msg ok'; m.textContent = 'Branché. Chargement de tes données…';
+        setTimeout(() => location.replace(location.pathname), 600); return;
+      }
+    }
+    requestAnimationFrame(lire);
+  };
+  lire();
+}
+$('#r-scanner').onclick = scanner;
+$('#scan-fermer').onclick = arreterScan;
 
 // ---------- Démo (?demo) : données factices, pour tester l'écran sans toucher aux fichiers ----------
 function demo(action, d) {
