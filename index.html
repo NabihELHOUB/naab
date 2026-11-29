@@ -142,7 +142,7 @@ svg.courbe{width:100%;height:180px;margin-top:12px;overflow:visible}
 <section class="ecran actif" id="e-accueil">
   <div class="entete"><span class="marque">Naab</span><span class="date" id="date-jour"></span></div>
   <div class="carte-perso">
-    <img class="perso" src="img/perso-buste.png" alt="">
+    <img class="perso" src="img/perso-buste.jpg" alt="">
     <div class="texte">
       <div class="salut" id="salut">Salut Naab.</div>
       <div class="poids"><span class="v" id="moy">–</span><span class="u">kg</span></div>
@@ -272,15 +272,21 @@ let ACCUEIL = null, jourChoisi = iso(new Date());
 const AUJ = iso(new Date());
 async function chargerAccueil() {
   $('#date-jour').textContent = joli(AUJ);
+  // 1. Tout de suite : ce que le téléphone a gardé de la dernière fois
+  const garde = JSON.parse(localStorage.getItem('naab_accueil') || 'null');
+  if (garde) { ACCUEIL = garde; afficherAccueil(); }
+  // 2. En silence : les données fraîches (toute la semaine, séances comprises)
   try {
-    ACCUEIL = await appel('accueil', { date: AUJ });
-    localStorage.setItem('naab_accueil', JSON.stringify(ACCUEIL));
+    const frais = await appel('accueil', { date: AUJ });
+    ACCUEIL = frais;
+    localStorage.setItem('naab_accueil', JSON.stringify(frais));
+    Object.entries(frais.seances || {}).forEach(([d, se]) => garderSeance(d, se));
+    afficherAccueil();
+    if ($('#e-seance').classList.contains('actif') && frais.seances && frais.seances[jourChoisi]) rafraichirSeance(frais.seances[jourChoisi]);
   } catch (e) {
-    ACCUEIL = JSON.parse(localStorage.getItem('naab_accueil') || 'null');
     if (e.message === 'pas branché') { aller('reglages'); return; }
-    if (!ACCUEIL) { $('#salut').textContent = 'Pas de réseau pour l\'instant.'; return; }
+    if (!ACCUEIL) $('#salut').textContent = 'Pas de réseau pour l\'instant.';
   }
-  afficherAccueil();
 }
 function afficherAccueil() {
   const A = ACCUEIL, j = A.nutrition.jours.filter(x => x.kg);
@@ -354,19 +360,29 @@ function ecrireSeries(s, poidsAvant) {
   return { rep: groupes.map(g => g.reps.join(',')).join('/'), poids: uneSeule ? charges[0] : charges.join('/') };
 }
 const faite = r => /\d/.test(r) && !String(r).includes('?');
-let SEANCE = null;
+let SEANCE = null, MODIFIE = false;
+const garderSeance = (d, se) => localStorage.setItem('naab_seance_' + d, JSON.stringify(se));
+const seanceGardee = d => JSON.parse(localStorage.getItem('naab_seance_' + d) || 'null');
+// Redessine avec des données fraîches seulement si elles ont changé et si tu n'es pas en train de taper.
+function rafraichirSeance(se) {
+  if (!SEANCE || se.date !== SEANCE.date) return;
+  if (JSON.stringify(se) === JSON.stringify(SEANCE) || MODIFIE) return;
+  SEANCE = se; dessinerSeance();
+}
 async function chargerSeance(date) {
   $('#jour-lib').textContent = (date === AUJ ? 'Aujourd\'hui · ' : '') + joli(date);
-  $('#seance-nom').textContent = ''; $('#seance-sous').textContent = '';
-  $('#exos').innerHTML = '<p class="chargement">Lecture de la V2.7…</p>';
+  MODIFIE = false;
+  const garde = seanceGardee(date);
+  if (garde) { SEANCE = garde; dessinerSeance(); }
+  else { SEANCE = null; $('#seance-nom').textContent = ''; $('#seance-sous').textContent = ''; $('#exos').innerHTML = '<p class="chargement">Lecture de la V2.7…</p>'; }
   try {
-    SEANCE = await appel('seance', { date });
-    localStorage.setItem('naab_seance_' + date, JSON.stringify(SEANCE));
+    const frais = await appel('seance', { date });
+    garderSeance(date, frais);
+    if (jourChoisi !== date) return;
+    if (!SEANCE) { SEANCE = frais; dessinerSeance(); } else rafraichirSeance(frais);
   } catch (e) {
-    SEANCE = JSON.parse(localStorage.getItem('naab_seance_' + date) || 'null');
-    if (!SEANCE) { $('#exos').innerHTML = `<div class="vide-etat"><span class="main">Pas de réseau.</span>${esc(e.message)}</div>`; return; }
+    if (!SEANCE) $('#exos').innerHTML = `<div class="vide-etat"><span class="main">Pas de réseau.</span>${esc(e.message)}</div>`;
   }
-  dessinerSeance();
 }
 function dessinerSeance() {
   const S = SEANCE;
@@ -391,6 +407,7 @@ function dessinerSeance() {
       <div class="actions"><button class="btn clair in-serie">+ série</button><button class="btn noir in-ok">Enregistrer dans la V2.7</button></div>
       <p class="msg"></p></div>`;
   }).join('');
+  document.querySelectorAll('#exos input, #exos textarea').forEach(x => x.addEventListener('input', () => { MODIFIE = true; }));
   document.querySelectorAll('.exo').forEach(carte => {
     const e = S.exercices[carte.dataset.i];
     carte.querySelector('.in-ok').onclick = () => enregistrer(carte, e);
@@ -413,7 +430,7 @@ async function enregistrer(carte, e) {
   btn.disabled = true; msg.className = 'msg'; msg.textContent = 'Envoi…';
   try {
     const r = await appel('ecrire', envoi);
-    Object.assign(e, r.exercice || envoi);
+    Object.assign(e, r.exercice || envoi); garderSeance(SEANCE.date, SEANCE);
     msg.className = 'msg ok'; msg.textContent = r.changes && r.changes.length ? 'Écrit dans la V2.7 (' + r.changes.map(c => c.cellule).join(', ') + ')' : 'Déjà à jour dans la V2.7';
     carte.classList.toggle('fini', series.every(x => faite(x.rep)));
     carte.querySelector('.coche').textContent = series.every(x => faite(x.rep)) ? '✓' : '';
