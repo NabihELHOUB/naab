@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Naab">
+<meta name="theme-color" content="#F4F4F2">
+<meta name="robots" content="noindex, nofollow">
+<title>Naab</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="img/icone-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Gochi+Hand&display=swap" rel="stylesheet">
+<style>
+:root{
+  --fond:#F4F4F2; --blanc:#FFFFFF; --encre:#111111; --encre-2:#55565A; --encre-3:#8E8F94; --trait:#E3E3E0;
+  --jaune:#FFE04A; --vert:#1F8A4C; --rouge:#C2352B;
+  --verre:rgba(255,255,255,.62); --verre-bord:rgba(255,255,255,.9);
+  --sf:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;
+  --main:'Gochi Hand',cursive;
+  --haut:env(safe-area-inset-top,0px); --bas:env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{background:var(--fond)}
+body{color:var(--encre);font-family:var(--sf);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;
+  min-height:100vh;padding:calc(var(--haut) + 10px) 0 calc(var(--bas) + 96px)}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+.ecran{display:none;padding:0 16px;max-width:560px;margin:0 auto}
+.ecran.actif{display:block}
+
+/* Verre liquide */
+.verre{background:var(--verre);backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);
+  border:1px solid var(--verre-bord);box-shadow:inset 0 1px 0 #fff,0 10px 30px -12px #0000002e;position:relative}
+.verre::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(180deg,#ffffff8c 0,#ffffff00 40%)}
+.verre>*{position:relative;z-index:1}
+
+/* Barre d'onglets en bas */
+.onglets{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--bas) + 12px);z-index:20;display:flex;gap:2px;padding:5px;border-radius:999px}
+.onglets button{padding:7px 14px 6px;border-radius:999px;font-size:11px;font-weight:600;color:var(--encre-2);display:flex;flex-direction:column;align-items:center;gap:2px;min-width:68px}
+.onglets button.actif{background:#ffffffe6;color:var(--encre);box-shadow:0 1px 3px #0000001f}
+.onglets svg{width:21px;height:21px}
+
+/* En-tête */
+.entete{display:flex;align-items:baseline;justify-content:space-between;padding:6px 4px 12px}
+.marque{font-family:var(--main);font-size:30px;line-height:1}
+.date{font-size:13px;color:var(--encre-2);font-weight:500}
+.etat-sync{font-size:12px;color:var(--encre-3)}
+.etat-sync.attente{color:var(--rouge);font-weight:600}
+
+/* Accueil */
+.carte-perso{position:relative;background:var(--blanc);border-radius:28px;overflow:hidden;min-height:300px;box-shadow:0 0 0 1px #0000000a}
+.carte-perso .perso{position:absolute;right:-34px;bottom:-4px;height:270px;pointer-events:none}
+.carte-perso .texte{position:relative;padding:20px 18px;width:60%}
+.carte-perso .legende{position:absolute;left:10px;right:10px;bottom:10px;margin:0;border-radius:16px;padding:9px 12px;font-size:13px}
+.salut{font-family:var(--main);font-size:25px;line-height:1.12}
+.surligne{background:linear-gradient(transparent 52%,var(--jaune) 52% 90%,transparent 90%);padding:0 3px}
+.poids{display:flex;align-items:baseline;gap:5px;margin-top:14px}
+.poids .v{font-size:64px;font-weight:700;letter-spacing:-3px;line-height:.95}
+.poids .u{font-size:20px;font-weight:600;color:var(--encre-2)}
+.legende{font-size:13.5px;color:var(--encre-2);margin-top:8px;line-height:1.45}
+.legende b{color:var(--encre)}
+.semaine{display:flex;gap:4px;padding:6px;border-radius:22px;margin-top:12px}
+.jour{flex:1;padding:7px 0 8px;border-radius:15px;text-align:center;min-width:0}
+.jour .j{font-size:11px;font-weight:600;color:var(--encre-3)}
+.jour .r{width:26px;height:26px;margin:5px auto 4px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700}
+.jour .n{font-size:9.5px;color:var(--encre-2);line-height:1.15;height:22px;overflow:hidden;padding:0 2px}
+.jour.fait .r{background:var(--encre);color:#fff}
+.jour.partiel .r{background:linear-gradient(90deg,var(--encre) 50%,#d9d9d5 50%);color:#fff}
+.jour.manque .r{border:1.5px dashed var(--encre-3);color:var(--encre-3)}
+.jour.repos .r{color:var(--encre-3)}
+.jour.aujourdhui{background:#fff}
+.jour.aujourdhui .r{background:var(--jaune);color:var(--encre)}
+.jour.aujourdhui .j{color:var(--encre)}
+.jour.choisi{outline:2px solid var(--encre);outline-offset:-2px}
+.gros-bouton{display:flex;justify-content:space-between;align-items:center;width:100%;margin-top:12px;padding:18px 20px;border-radius:22px;background:var(--encre);color:#fff;font-size:17px;font-weight:700}
+.gros-bouton span{font-weight:500;font-size:14px;color:#fffb}
+.carte{background:var(--blanc);border-radius:24px;padding:18px 18px;box-shadow:0 0 0 1px #0000000a;margin-top:12px}
+h2{font-size:19px;font-weight:700;letter-spacing:-.3px}
+h2 .main{font-family:var(--main);font-weight:400;font-size:21px;margin-left:5px;color:var(--encre-2)}
+.sous{font-size:12.5px;color:var(--encre-3);margin-top:2px}
+
+/* Séance */
+.titre-seance{padding:4px 4px 0}
+.titre-seance h1{font-size:30px;font-weight:700;letter-spacing:-.8px;line-height:1.05}
+.titre-seance .main{font-family:var(--main);font-size:22px;color:var(--encre-2)}
+.navjour{display:flex;align-items:center;gap:8px;margin:10px 0 4px}
+.navjour button{width:38px;height:38px;border-radius:50%;background:var(--blanc);box-shadow:0 0 0 1px #0000000d;font-size:18px}
+.navjour .lib{flex:1;text-align:center;font-size:14px;font-weight:600}
+.exo{background:var(--blanc);border-radius:22px;padding:16px;margin-top:10px;box-shadow:0 0 0 1px #0000000a}
+.exo.fini{box-shadow:0 0 0 2px var(--encre)}
+.exo-tete{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.exo-nom{font-size:17px;font-weight:700;letter-spacing:-.2px}
+.exo-info{font-size:12.5px;color:var(--encre-2);margin-top:3px}
+.coche{flex:none;width:28px;height:28px;border-radius:50%;border:1.5px dashed var(--encre-3);display:grid;place-items:center;font-size:13px;font-weight:700}
+.exo.fini .coche{background:var(--encre);border:0;color:#fff}
+.avant{margin-top:10px;font-size:12.5px;background:#F4F4F2;border-radius:12px;padding:8px 10px;color:var(--encre-2)}
+.avant b{color:var(--encre)}
+.indic{margin-top:8px;font-size:12.5px;color:var(--encre-2);font-style:italic}
+.series{margin-top:12px;display:grid;gap:8px}
+.serie{display:grid;grid-template-columns:30px 1fr 1fr;gap:8px;align-items:center}
+.serie .num{font-size:13px;font-weight:700;color:var(--encre-3);text-align:center}
+.champ{position:relative}
+.champ input{width:100%;height:48px;border-radius:14px;border:1.5px solid var(--trait);background:#FAFAF8;padding:14px 10px 2px;font-size:18px;font-weight:700;text-align:center}
+.champ input:focus{outline:none;border-color:var(--encre);background:#fff}
+.champ label{position:absolute;top:5px;left:0;right:0;text-align:center;font-size:10px;font-weight:600;color:var(--encre-3);pointer-events:none;text-transform:uppercase;letter-spacing:.4px}
+.champ input.vide{color:var(--encre-3)}
+.ligne2{display:grid;grid-template-columns:96px 1fr;gap:8px;margin-top:8px}
+.ligne2 textarea{width:100%;min-height:48px;border-radius:14px;border:1.5px solid var(--trait);background:#FAFAF8;padding:8px 10px;font-size:14px;resize:none}
+.actions{display:flex;gap:8px;margin-top:10px;align-items:center}
+.btn{flex:1;height:46px;border-radius:14px;font-size:15px;font-weight:700}
+.btn.noir{background:var(--encre);color:#fff}
+.btn.clair{background:#EDEDEA;flex:none;padding:0 14px;font-weight:600;font-size:13px}
+.msg{font-size:12.5px;margin-top:8px;color:var(--encre-2)}
+.msg.ok{color:var(--vert);font-weight:600}
+.msg.err{color:var(--rouge);font-weight:600}
+.boxe{font-size:15px;font-weight:600;padding:14px 16px;border-radius:18px;background:var(--blanc);margin-top:10px;box-shadow:0 0 0 1px #0000000a}
+.vide-etat{text-align:center;padding:40px 20px;color:var(--encre-2)}
+.vide-etat .main{font-family:var(--main);font-size:26px;color:var(--encre);display:block;margin-bottom:6px}
+
+/* Poids */
+svg.courbe{width:100%;height:180px;margin-top:12px;overflow:visible}
+.tableau{width:100%;border-collapse:collapse;margin-top:10px;font-size:14px}
+.tableau td{padding:8px 4px;border-top:1px solid var(--trait)}
+.tableau td:not(:first-child){text-align:right;font-weight:600}
+.tableau tr:first-child td{border-top:0}
+
+/* Réglages */
+.reglage label{display:block;font-size:13px;font-weight:600;margin:14px 0 6px}
+.reglage input{width:100%;height:46px;border-radius:14px;border:1.5px solid var(--trait);background:#fff;padding:0 12px;font-size:15px}
+.petit{font-size:12.5px;color:var(--encre-2);line-height:1.5;margin-top:10px}
+.chargement{color:var(--encre-3);font-size:14px;padding:30px 0;text-align:center}
+.bulle{position:absolute;right:12px;top:16px;max-width:42%;border-radius:20px 20px 6px 20px;padding:10px 12px;font-family:var(--main);font-size:17px;line-height:1.15;display:none}
+</style>
+</head>
+<body>
+
+<!-- ===== Aujourd'hui ===== -->
+<section class="ecran actif" id="e-accueil">
+  <div class="entete"><span class="marque">Naab</span><span class="date" id="date-jour"></span></div>
+  <div class="carte-perso">
+    <img class="perso" src="img/perso-buste.png" alt="">
+    <div class="texte">
+      <div class="salut" id="salut">Salut Naab.</div>
+      <div class="poids"><span class="v" id="moy">–</span><span class="u">kg</span></div>
+      </div>
+    <p class="legende verre" id="legende-poids">Moyenne des 7 derniers matins.</p>
+  </div>
+  <div class="semaine verre" id="semaine"></div>
+  <button class="gros-bouton" id="ouvrir-seance">Ma séance du jour <span id="seance-jour-nom"></span></button>
+  <p class="etat-sync" id="etat-sync" style="text-align:center;margin-top:10px"></p>
+</section>
+
+<!-- ===== Séance ===== -->
+<section class="ecran" id="e-seance">
+  <div class="entete"><span class="marque">Séance</span><span class="etat-sync" id="etat-sync-2"></span></div>
+  <div class="navjour">
+    <button id="jour-moins" aria-label="Jour précédent">‹</button>
+    <div class="lib" id="jour-lib"></div>
+    <button id="jour-plus" aria-label="Jour suivant">›</button>
+  </div>
+  <div class="titre-seance"><h1 id="seance-nom"></h1><div class="main" id="seance-sous"></div></div>
+  <div id="exos"></div>
+</section>
+
+<!-- ===== Poids ===== -->
+<section class="ecran" id="e-poids">
+  <div class="entete"><span class="marque">Poids</span><span class="date">5 dernières semaines</span></div>
+  <div class="carte">
+    <h2>Le poids du matin <span class="main">et sa moyenne</span></h2>
+    <div class="sous">Lu dans le DieteLog (rempli par ton raccourci)</div>
+    <svg class="courbe" id="courbe" viewBox="0 0 340 180" preserveAspectRatio="none"></svg>
+  </div>
+  <div class="carte"><h2>Jour par jour</h2><table class="tableau" id="tableau-poids"></table></div>
+</section>
+
+<!-- ===== Réglages ===== -->
+<section class="ecran" id="e-reglages">
+  <div class="entete"><span class="marque">Réglages</span></div>
+  <div class="carte reglage">
+    <h2>Brancher l'appli <span class="main">une seule fois</span></h2>
+    <p class="petit">Le plus simple : ouvre le lien de réglage que Claude t'a donné, tout se remplit seul. Sinon, colle les deux valeurs ici.</p>
+    <label for="r-url">Adresse du script Google (finit par /exec)</label>
+    <input id="r-url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <label for="r-jeton">Phrase secrète</label>
+    <input id="r-jeton" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="actions"><button class="btn noir" id="r-tester">Enregistrer et tester</button></div>
+    <p class="msg" id="r-msg"></p>
+    <p class="petit">Tes données ne sont jamais stockées sur ce site : l'appli les lit à chaque fois dans tes Google Sheets, et ce que tu tapes est écrit directement dans la V2.7. Si tu n'as pas de réseau à la salle, tes séries restent en attente sur le téléphone et partent dès que ça revient.</p>
+  </div>
+</section>
+
+<nav class="onglets verre" id="onglets">
+  <button data-e="accueil" class="actif"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Aujourd'hui</button>
+  <button data-e="seance"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/></svg>Séance</button>
+  <button data-e="poids"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 17l6-6 4 4 8-8"/></svg>Poids</button>
+  <button data-e="reglages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Réglages</button>
+</nav>
+
+<script>
+'use strict';
+// ---------- Réglages : lien magique #u=...&j=... (la partie après # n'est jamais envoyée au serveur) ----------
+(function () {
+  if (!location.hash) return;
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (p.get('u')) localStorage.setItem('naab_url', p.get('u'));
+  if (p.get('j')) localStorage.setItem('naab_jeton', p.get('j'));
+  history.replaceState(null, '', location.pathname + location.search);
+})();
+const DEMO = new URLSearchParams(location.search).has('demo');
+const reglages = () => ({ url: localStorage.getItem('naab_url') || '', jeton: localStorage.getItem('naab_jeton') || '' });
+const $ = s => document.querySelector(s);
+const fr = n => n == null ? '–' : String(Math.round(n * 10) / 10).replace('.', ',');
+const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const deIso = t => { const [a, m, j] = t.split('-').map(Number); return new Date(a, m - 1, j, 12); };
+const joli = t => { const d = deIso(t); return JOURS[d.getDay()] + ' ' + d.getDate() + ' ' + MOIS[d.getMonth()]; };
+const decaler = (t, n) => { const d = deIso(t); d.setDate(d.getDate() + n); return iso(d); };
+
+// ---------- Appel au script Google ----------
+async function appel(action, donnees = {}) {
+  if (DEMO) return demo(action, donnees);
+  const r = reglages();
+  if (!r.url || !r.jeton) throw new Error('pas branché');
+  const rep = await fetch(r.url, { method: 'POST', body: JSON.stringify(Object.assign({ action, jeton: r.jeton }, donnees)) });
+  const json = await rep.json();
+  if (json.erreur) throw new Error(json.erreur);
+  return json;
+}
+
+// ---------- File d'attente (pas de réseau à la salle) ----------
+const file = () => JSON.parse(localStorage.getItem('naab_file') || '[]');
+const ecrireFile = f => { localStorage.setItem('naab_file', JSON.stringify(f)); afficherSync(); };
+function afficherSync() {
+  const n = file().length;
+  ['#etat-sync', '#etat-sync-2'].forEach(s => {
+    const el = $(s); el.classList.toggle('attente', n > 0);
+    el.textContent = n ? n + ' exercice' + (n > 1 ? 's' : '') + ' en attente de réseau' : (DEMO ? 'Mode démo : rien n\'est écrit' : '');
+  });
+}
+async function viderFile() {
+  let f = file();
+  while (f.length) {
+    try { await appel('ecrire', f[0]); } catch (e) { if (/refuse|introuvable|change|reconnue/.test(e.message)) { f[0].erreur = e.message; } else break; }
+    f.shift(); ecrireFile(f);
+  }
+}
+window.addEventListener('online', viderFile);
+
+// ---------- Navigation ----------
+const ecrans = ['accueil', 'seance', 'poids', 'reglages'];
+function aller(nom) {
+  ecrans.forEach(e => $('#e-' + e).classList.toggle('actif', e === nom));
+  document.querySelectorAll('#onglets button').forEach(b => b.classList.toggle('actif', b.dataset.e === nom));
+  window.scrollTo(0, 0);
+  if (nom === 'seance') chargerSeance(jourChoisi);
+}
+document.querySelectorAll('#onglets button').forEach(b => b.onclick = () => aller(b.dataset.e));
+
+// ---------- Accueil ----------
+let ACCUEIL = null, jourChoisi = iso(new Date());
+const AUJ = iso(new Date());
+async function chargerAccueil() {
+  $('#date-jour').textContent = joli(AUJ);
+  try {
+    ACCUEIL = await appel('accueil', { date: AUJ });
+    localStorage.setItem('naab_accueil', JSON.stringify(ACCUEIL));
+  } catch (e) {
+    ACCUEIL = JSON.parse(localStorage.getItem('naab_accueil') || 'null');
+    if (e.message === 'pas branché') { aller('reglages'); return; }
+    if (!ACCUEIL) { $('#salut').textContent = 'Pas de réseau pour l\'instant.'; return; }
+  }
+  afficherAccueil();
+}
+function afficherAccueil() {
+  const A = ACCUEIL, j = A.nutrition.jours.filter(x => x.kg);
+  const der7 = j.slice(-7), moy = der7.reduce((s, x) => s + x.kg, 0) / (der7.length || 1);
+  const avant = j.slice(-14, -7), moyAvant = avant.length ? avant.reduce((s, x) => s + x.kg, 0) / avant.length : null;
+  $('#moy').textContent = der7.length ? fr(moy) : '–';
+  const ecart = moyAvant ? moy - moyAvant : null;
+  $('#legende-poids').innerHTML = '<span>Moyenne des 7 derniers matins.' + (ecart != null ? ' La semaine d\'avant : <b>' + fr(moyAvant) + ' kg</b> (' + (ecart >= 0 ? '+' : '') + fr(ecart) + ').' : '') + '</span>';
+  const auj = A.semaine.find(s => s.date === AUJ);
+  const nom = auj ? auj.nom : '';
+  $('#salut').innerHTML = !auj || auj.etat === 'vide' ? 'Salut Naab.' : auj.etat === 'repos' ? 'Salut Naab, aujourd\'hui <span class="surligne">repos</span>.' :
+    auj.etat === 'fait' ? 'Séance faite, <span class="surligne">bien joué</span>.' : 'Salut Naab, aujourd\'hui c\'est <span class="surligne">' + esc(nom) + '</span>.';
+  $('#seance-jour-nom').textContent = nom && !/rest/i.test(nom) ? nom : '';
+  dessinerSemaine();
+  dessinerPoids();
+}
+function court(n) { return String(n || '').replace(/augmentation.*/i, '').replace(/Renfo \+ Thai/i, 'Renfo + thaï').replace(/Full Body/i, 'FB').trim(); }
+function dessinerSemaine() {
+  const L = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
+  $('#semaine').innerHTML = ACCUEIL.semaine.map((s, i) => {
+    const sym = { fait: '✓', repos: '–', aujourdhui: '●', partiel: '', manque: '', avenir: '', vide: '' }[s.etat] || '';
+    return `<button class="jour ${s.etat}" data-d="${s.date}"><div class="j">${L[i]}</div><div class="r">${sym}</div><div class="n">${s.etat === 'repos' ? 'Repos' : esc(court(s.nom))}</div></button>`;
+  }).join('');
+  document.querySelectorAll('#semaine .jour').forEach(b => b.onclick = () => { jourChoisi = b.dataset.d; aller('seance'); });
+}
+$('#ouvrir-seance').onclick = () => { jourChoisi = AUJ; aller('seance'); };
+
+// ---------- Poids ----------
+function dessinerPoids() {
+  const j = ACCUEIL.nutrition.jours;
+  const pts = j.filter(x => x.kg);
+  const svg = $('#courbe');
+  if (pts.length < 2) { svg.innerHTML = ''; return; }
+  const min = Math.min(...pts.map(p => p.kg)) - .4, max = Math.max(...pts.map(p => p.kg)) + .4;
+  const X = i => i / (pts.length - 1) * 340, Y = v => 170 - (v - min) / (max - min) * 160;
+  const moyG = pts.map((p, i) => { const s = pts.slice(Math.max(0, i - 6), i + 1); return s.reduce((a, b) => a + b.kg, 0) / s.length; });
+  svg.innerHTML =
+    `<line x1="0" x2="340" y1="${Y(Math.round(min + .4))}" y2="${Y(Math.round(min + .4))}" stroke="#E3E3E0"/>` +
+    pts.map((p, i) => `<circle cx="${X(i)}" cy="${Y(p.kg)}" r="2.6" fill="#8E8F94"/>`).join('') +
+    `<polyline fill="none" stroke="#111" stroke-width="2.5" stroke-linejoin="round" points="${moyG.map((m, i) => X(i) + ',' + Y(m)).join(' ')}"/>` +
+    `<text x="0" y="12" font-size="11" fill="#8E8F94">${fr(max - .4)} kg</text><text x="0" y="178" font-size="11" fill="#8E8F94">${fr(min + .4)} kg</text>`;
+  $('#tableau-poids').innerHTML = '<tr><td style="color:#8E8F94;font-size:12px">Jour</td><td style="color:#8E8F94;font-size:12px">Poids</td><td style="color:#8E8F94;font-size:12px">Kcal</td><td style="color:#8E8F94;font-size:12px">Pas</td></tr>' +
+    j.slice().reverse().slice(0, 21).map(x => `<tr><td>${joli(x.date)}</td><td>${x.kg ? fr(x.kg) : '–'}</td><td>${x.kcal ? Math.round(x.kcal) : '–'}</td><td>${x.pas ? Math.round(x.pas).toLocaleString('fr-FR') : '–'}</td></tr>`).join('');
+}
+
+// ---------- Séance ----------
+// Format de la V2.7 : Rep « 8,7 » = 2 séries ; « 6+2,6+1/7+1 » avec Poids « 17,5/15 » = 2 séries à 17,5 puis 1 à 15. « ? » = pas faite.
+function lireSeries(rep, poids, set) {
+  const brut = String(rep || '').trim();
+  const groupes = brut ? brut.split('/').map(g => g.split(',').map(x => x.trim())) : [];
+  const charges = String(poids || '').split('/').map(x => x.trim());
+  const s = [];
+  groupes.forEach((g, gi) => g.forEach(r => s.push({ rep: r, poids: charges[Math.min(gi, charges.length - 1)] || '', g: gi })));
+  // On complète jusqu'au nombre de séries prévu seulement si la case était vide.
+  const n = Number(String(set).match(/\d+/)?.[0] || 0);
+  if (!s.length) for (let k = 0; k < Math.max(n, 1); k++) s.push({ rep: '?', poids: charges[0] || '', g: 0 });
+  return s;
+}
+// Garde les regroupements du coach (« / ») tant que les charges le permettent ; sinon regroupe par charge.
+function ecrireSeries(s, poidsAvant) {
+  const net = s.map(x => ({ rep: x.rep.trim() || '?', poids: x.poids.trim(), g: x.g }));
+  const garde = net.every(x => x.g != null) && net.every((x, i) => i === 0 || x.g !== net[i - 1].g || x.poids === net[i - 1].poids);
+  const groupes = [];
+  net.forEach(x => {
+    const g = groupes[groupes.length - 1];
+    const meme = g && (garde ? g.id === x.g : g.poids === x.poids);
+    if (meme) g.reps.push(x.rep); else groupes.push({ id: x.g, poids: x.poids, reps: [x.rep] });
+  });
+  const charges = groupes.map(g => g.poids);
+  const uneSeule = charges.every(c => c === charges[0]) && !String(poidsAvant || '').includes('/');
+  return { rep: groupes.map(g => g.reps.join(',')).join('/'), poids: uneSeule ? charges[0] : charges.join('/') };
+}
+const faite = r => /\d/.test(r) && !String(r).includes('?');
+let SEANCE = null;
+async function chargerSeance(date) {
+  $('#jour-lib').textContent = (date === AUJ ? 'Aujourd\'hui · ' : '') + joli(date);
+  $('#seance-nom').textContent = ''; $('#seance-sous').textContent = '';
+  $('#exos').innerHTML = '<p class="chargement">Lecture de la V2.7…</p>';
+  try {
+    SEANCE = await appel('seance', { date });
+    localStorage.setItem('naab_seance_' + date, JSON.stringify(SEANCE));
+  } catch (e) {
+    SEANCE = JSON.parse(localStorage.getItem('naab_seance_' + date) || 'null');
+    if (!SEANCE) { $('#exos').innerHTML = `<div class="vide-etat"><span class="main">Pas de réseau.</span>${esc(e.message)}</div>`; return; }
+  }
+  dessinerSeance();
+}
+function dessinerSeance() {
+  const S = SEANCE;
+  if (!S.trouve) { $('#exos').innerHTML = '<div class="vide-etat"><span class="main">Rien dans la V2.7 ce jour-là.</span>Le coach n\'a peut-être pas encore mis l\'onglet du mois.</div>'; return; }
+  $('#seance-nom').textContent = S.nom || 'Séance';
+  $('#seance-sous').textContent = S.total ? S.faites + ' sur ' + S.total + ' exercices notés' : '';
+  if (/rest|repos/i.test(S.nom) && !S.exercices.length) { $('#exos').innerHTML = '<div class="vide-etat"><span class="main">Jour de repos.</span>Marche, dors, mange.</div>'; return; }
+  $('#exos').innerHTML = S.exercices.map((e, i) => {
+    if (!String(e.set).trim()) return `<div class="boxe">${esc(e.nom)}</div>`;
+    const s = lireSeries(e.rep, e.poids, e.set), fini = s.every(x => faite(x.rep));
+    const av = e.avant ? `<div class="avant">La semaine dernière : <b>${esc(e.avant.rep)}</b> à <b>${esc(e.avant.poids)} kg</b>${e.avant.rpe ? ' · RPE ' + esc(e.avant.rpe) : ''}</div>` : '';
+    return `<div class="exo ${fini ? 'fini' : ''}" data-i="${i}">
+      <div class="exo-tete"><div><div class="exo-nom">${esc(e.nom)}${e.echauffement ? ' <span style="font-weight:500;color:#8E8F94">· échauffement</span>' : ''}</div>
+      <div class="exo-info">${esc(e.set)} séries · repos ${esc(e.repos || '–')}${e.objectif ? ' · ' + esc(e.objectif) : ''}</div></div>
+      <div class="coche">${fini ? '✓' : ''}</div></div>
+      ${av}
+      <div class="series">${s.map((x, k) => `<div class="serie" data-g="${x.g}"><div class="num">${k + 1}</div>
+        <div class="champ"><label>Reps</label><input class="in-rep ${x.rep === '?' ? 'vide' : ''}" inputmode="text" value="${x.rep === '?' ? '' : esc(x.rep)}" placeholder="?"></div>
+        <div class="champ"><label>Kg</label><input class="in-poids" inputmode="decimal" value="${esc(x.poids)}"></div></div>`).join('')}</div>
+      <div class="ligne2"><div class="champ"><label>RPE</label><input class="in-rpe" inputmode="text" value="${esc(e.rpe)}"></div>
+        <textarea class="in-rem" placeholder="Remarque (réglage, sensations…)">${esc(e.remarque)}</textarea></div>
+      <div class="actions"><button class="btn clair in-serie">+ série</button><button class="btn noir in-ok">Enregistrer dans la V2.7</button></div>
+      <p class="msg"></p></div>`;
+  }).join('');
+  document.querySelectorAll('.exo').forEach(carte => {
+    const e = S.exercices[carte.dataset.i];
+    carte.querySelector('.in-ok').onclick = () => enregistrer(carte, e);
+    carte.querySelector('.in-serie').onclick = () => {
+      const zone = carte.querySelector('.series'), n = zone.children.length + 1;
+      const dernier = zone.lastElementChild?.querySelector('.in-poids')?.value || '';
+      zone.insertAdjacentHTML('beforeend', `<div class="serie"><div class="num">${n}</div><div class="champ"><label>Reps</label><input class="in-rep" inputmode="text" placeholder="?"></div><div class="champ"><label>Kg</label><input class="in-poids" inputmode="decimal" value="${esc(dernier)}"></div></div>`);
+    };
+    // Une charge changée se recopie dans les séries suivantes encore vides
+    carte.querySelectorAll('.in-poids').forEach((inp, k, tous) => inp.addEventListener('change', () => {
+      for (let m = k + 1; m < tous.length; m++) { const r = tous[m].closest('.serie').querySelector('.in-rep'); if (!r.value) tous[m].value = inp.value; }
+    }));
+  });
+}
+async function enregistrer(carte, e) {
+  const series = [...carte.querySelectorAll('.serie')].map(l => ({ rep: l.querySelector('.in-rep').value.replace('.', ','), poids: l.querySelector('.in-poids').value.replace('.', ','), g: l.dataset.g === undefined ? null : Number(l.dataset.g) }));
+  const { rep, poids } = ecrireSeries(series, e.poids);
+  const envoi = { date: SEANCE.date, ligne: e.ligne, nom: e.nom, rep, poids, rpe: carte.querySelector('.in-rpe').value, remarque: carte.querySelector('.in-rem').value };
+  const msg = carte.querySelector('.msg'), btn = carte.querySelector('.in-ok');
+  btn.disabled = true; msg.className = 'msg'; msg.textContent = 'Envoi…';
+  try {
+    const r = await appel('ecrire', envoi);
+    Object.assign(e, r.exercice || envoi);
+    msg.className = 'msg ok'; msg.textContent = r.changes && r.changes.length ? 'Écrit dans la V2.7 (' + r.changes.map(c => c.cellule).join(', ') + ')' : 'Déjà à jour dans la V2.7';
+    carte.classList.toggle('fini', series.every(x => faite(x.rep)));
+    carte.querySelector('.coche').textContent = series.every(x => faite(x.rep)) ? '✓' : '';
+  } catch (err) {
+    if (/refuse|introuvable|change|reconnue|branché/.test(err.message)) { msg.className = 'msg err'; msg.textContent = err.message; }
+    else { const f = file(); f.push(envoi); ecrireFile(f); msg.className = 'msg err'; msg.textContent = 'Pas de réseau : gardé sur le téléphone, envoi automatique dès que ça revient.'; }
+  }
+  btn.disabled = false;
+}
+$('#jour-moins').onclick = () => { jourChoisi = decaler(jourChoisi, -1); chargerSeance(jourChoisi); };
+$('#jour-plus').onclick = () => { jourChoisi = decaler(jourChoisi, 1); chargerSeance(jourChoisi); };
+
+// ---------- Réglages ----------
+$('#r-url').value = reglages().url; $('#r-jeton').value = reglages().jeton;
+$('#r-tester').onclick = async () => {
+  localStorage.setItem('naab_url', $('#r-url').value.trim()); localStorage.setItem('naab_jeton', $('#r-jeton').value.trim());
+  const m = $('#r-msg'); m.className = 'msg'; m.textContent = 'Test…';
+  try { await appel('test'); m.className = 'msg ok'; m.textContent = 'Branché. Tes fichiers répondent.'; chargerAccueil(); }
+  catch (e) { m.className = 'msg err'; m.textContent = 'Ça ne répond pas : ' + e.message; }
+};
+
+// ---------- Démo (?demo) : données factices, pour tester l'écran sans toucher aux fichiers ----------
+function demo(action, d) {
+  const lundi = (() => { const x = deIso(AUJ); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return iso(x); })();
+  const noms = ['Renfo + Thai', 'Full Body 1', 'Renfo + Thai', 'Rest', 'Full Body 2', 'Renfo', 'Full Body 3'];
+  if (action === 'test') return Promise.resolve({ ok: true });
+  if (action === 'accueil') {
+    const jours = []; for (let i = 34; i >= 0; i--) jours.push({ date: decaler(AUJ, -i), kg: 70 + Math.sin(i / 3) * .6 + (34 - i) * .02, kcal: 2400, pas: 12000 });
+    return Promise.resolve({ nutrition: { jours }, semaine: noms.map((n, i) => { const dt = decaler(lundi, i); return { date: dt, nom: n, etat: n === 'Rest' ? 'repos' : dt < AUJ ? 'fait' : dt === AUJ ? 'aujourdhui' : 'avenir' }; }) });
+  }
+  if (action === 'seance') {
+    const i = (deIso(d.date).getDay() + 6) % 7;
+    return Promise.resolve({ date: d.date, trouve: true, nom: noms[i], total: 2, faites: 0, exercices: noms[i] === 'Rest' ? [] : [
+      { ligne: 15, nom: 'Exercice A', set: '2', rep: '?,?', poids: '100', rpe: '9', repos: '5min', objectif: 'Hypertrophie', remarque: '', avant: { rep: '7,6', poids: '100', rpe: '9' } },
+      { ligne: 17, nom: 'Exercice B', set: '3', rep: '?,?/?', poids: '20/17,5', rpe: '10', repos: '3-4min', objectif: 'Hypertrophie', remarque: 'Réglage 4', avant: null }] });
+  }
+  if (action === 'ecrire') return Promise.resolve({ ok: true, changes: [{ cellule: 'démo' }], exercice: null });
+}
+
+// ---------- Démarrage ----------
+afficherSync(); viderFile(); chargerAccueil();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
