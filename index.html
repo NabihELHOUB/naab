@@ -297,7 +297,7 @@ function afficherAccueil() {
   dessinerSemaine();
   dessinerPoids();
 }
-function court(n) { return String(n || '').replace(/augmentation.*/i, '').replace(/Renfo \+ Thai/i, 'Renfo + thaï').replace(/Full Body/i, 'FB').trim(); }
+function court(n) { return String(n || '').replace(/\s*\+?\s*augmentation.*/i, '').replace(/Renfo \+ Thai/i, 'Renfo + thaï').replace(/Full Body/i, 'FB').trim(); }
 function dessinerSemaine() {
   const L = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
   $('#semaine').innerHTML = ACCUEIL.semaine.map((s, i) => {
