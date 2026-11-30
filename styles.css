@@ -333,3 +333,9 @@ h3{font-size:17px;font-weight:700;letter-spacing:-.2px}
 /* Statut d'envoi par exercice */
 .envoi{display:inline-block;font-size:11.5px;font-weight:700;margin-left:6px}
 .envoi.ok{color:var(--vert)}.envoi.attente{color:var(--rouge)}
+
+/* Séance ou exercice BARRÉ dans la V2.7 = pas encore programmé par le coach */
+.jour.barre .r{border:1.5px dashed var(--encre-3);color:var(--encre-3)}
+.jour.barre .n{font-style:italic}
+.ligne-exo.barre{box-shadow:none;background:var(--carte-2)}
+.ligne-exo.barre .nom{text-decoration:line-through;color:var(--encre-2)}

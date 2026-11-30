@@ -138,9 +138,15 @@ function dessinerAccueil() {
     bouton = 'Voir mes progrès'; cible = null;
   }
   else if (!auj || auj.etat === 'vide') { salut = 'Salut Naab.'; quoi = 'Rien de prévu dans la V2.7 aujourd\'hui.'; bouton = 'Voir ma semaine'; }
+  else if (auj.etat === 'barre') {
+    salut = 'Séance <span class="surligne">pas encore programmée</span>.';
+    const proch = (A.semaine || []).find(s => s.date > AUJ && s.etat !== 'repos' && s.etat !== 'barre');
+    quoi = 'Ton coach a barré ' + (nom ? '<b>' + esc(nom) + '</b>' : 'la séance du jour') + ' dans la V2.7 : il ne l\'a pas encore écrite.' + (proch ? ' Prochaine séance prévue : <b>' + esc(nomCourt(proch.nom)) + '</b>, ' + JOURS[deIso(proch.date).getDay()] + '.' : '');
+    if (proch) { bouton = 'Préparer ' + nomCourt(proch.nom); cible = proch.date; } else { bouton = 'Voir mes progrès'; cible = null; }
+  }
   else if (auj.etat === 'repos') {
     salut = 'Aujourd\'hui, <span class="surligne">repos</span>.';
-    const proch = (A.semaine || []).find(s => s.date > AUJ && s.etat !== 'repos');
+    const proch = (A.semaine || []).find(s => s.date > AUJ && s.etat !== 'repos' && s.etat !== 'barre');
     quoi = proch ? 'Prochaine séance : <b>' + esc(nomCourt(proch.nom)) + '</b>, ' + JOURS[deIso(proch.date).getDay()] + '. Marche, dors, mange ta cible.' : 'Marche, dors, mange ta cible.';
     if (proch) { bouton = 'Préparer ' + nomCourt(proch.nom); cible = proch.date; } else { bouton = 'Voir la séance de demain'; cible = decaler(AUJ, 1); }
   } else if (auj.etat === 'fait' || (travail.length && faites === travail.length)) {
@@ -162,9 +168,9 @@ function dessinerAccueil() {
 function dessinerSemaine() {
   if (A.aujourdhui && A.aujourdhui !== AUJ) { $('#semaine').innerHTML = '<div class="squelette" style="height:64px;flex:1"></div>'; return; }
   $('#semaine').innerHTML = (A.semaine || []).map((s, i) => {
-    const sym = { fait: '✓', repos: '–', aujourdhui: '•', partiel: '½', manque: '×', avenir: '', vide: '' }[s.etat] || '';
-    const lib = s.etat === 'repos' ? 'Repos' : nomCourt(s.nom).replace(/Full Body/i, 'FB');
-    return `<button class="jour ${s.etat}" data-d="${s.date}" aria-label="${JOURS[deIso(s.date).getDay()]} : ${esc(lib)}, ${s.etat}"><div class="j">${JC[i]}</div><div class="r">${sym}</div><div class="n">${esc(lib)}</div></button>`;
+    const sym = { fait: '✓', repos: '–', aujourdhui: '•', partiel: '½', manque: '×', avenir: '', vide: '', barre: '…' }[s.etat] || '';
+    const lib = s.etat === 'repos' ? 'Repos' : s.etat === 'barre' ? 'à venir' : nomCourt(s.nom).replace(/Full Body/i, 'FB');
+    return `<button class="jour ${s.etat}" data-d="${s.date}" aria-label="${JOURS[deIso(s.date).getDay()]} : ${esc(lib)}, ${s.etat === 'barre' ? 'pas encore programmée' : s.etat}"><div class="j">${JC[i]}</div><div class="r">${sym}</div><div class="n">${esc(lib)}</div></button>`;
   }).join('');
   $$('#semaine .jour').forEach(b => b.onclick = () => { jourChoisi = b.dataset.d; aller('seance'); });
 }
@@ -300,12 +306,18 @@ async function chargerSeance(date) {
     if (!SEANCE) { SEANCE = frais; dessinerSeance(); } else rafraichirSeance(frais);
   } catch (e) { if (!SEANCE) $('#liste-exos').innerHTML = `<div class="vide-etat"><span class="main-ecrite">Pas de réseau.</span>Ta séance s'affichera dès que ça revient.<br><button class="btn second mini" style="margin-top:12px" onclick="chargerSeance(jourChoisi)">Réessayer</button></div>`; }
 }
-const travailDe = S => S.exercices.map((e, i) => ({ e, i })).filter(x => String(x.e.set).trim());
+// Les exercices BARRÉS dans la V2.7 (pas encore programmés) ne comptent pas comme travail à faire.
+const travailDe = S => S.exercices.map((e, i) => ({ e, i })).filter(x => String(x.e.set).trim() && !x.e.barre);
 function dessinerSeance() {
   const S = SEANCE;
   if (!S.trouve) { $('#seance-nom').textContent = ''; $('#fil').innerHTML = ''; $('#seance-action').innerHTML = ''; $('#seance-resume').textContent = ''; $('#liste-exos').innerHTML = '<div class="vide-etat"><span class="main-ecrite">Rien dans la V2.7 ce jour-là.</span>Le coach n\'a peut-être pas encore préparé ce mois.</div>'; return; }
   const T = travailDe(S), nf = T.filter(x => fait(x.e.rep)).length;
   $('#seance-nom').textContent = nomCourt(S.nom) || 'Séance';
+  if (S.a_venir) {
+    $('#fil').innerHTML = ''; $('#seance-action').innerHTML = ''; $('#seance-resume').textContent = 'Pas encore programmée';
+    $('#liste-exos').innerHTML = '<div class="vide-etat"><span class="main-ecrite">Pas encore programmée.</span>Ton coach a barré cette séance dans la V2.7 : il ne l\'a pas encore écrite. Elle apparaîtra ici dès qu\'il l\'aura fait.</div>';
+    return;
+  }
   if (/rest|repos/i.test(S.nom) || !T.length) {
     const semVide = A && (A.semaine || []).some(x => x.date === S.date) && A.semaine.every(x => x.etat === 'repos' && !x.total);
     $('#fil').innerHTML = ''; $('#seance-action').innerHTML = ''; $('#seance-resume').textContent = '';
@@ -320,6 +332,7 @@ function dessinerSeance() {
   let num = 0;
   $('#liste-exos').innerHTML = S.exercices.map((e, i) => {
     if (!String(e.set).trim()) return `<div class="ligne-exo echauf"><div class="nom">${esc(e.nom)}</div></div>`;
+    if (e.barre) return `<div class="ligne-exo barre"><div class="rond">–</div><div style="min-width:0"><div class="nom">${esc(e.nom.replace(/^\+\s*/, ''))}</div><div class="info">pas encore programmé par ton coach</div></div></div>`;
     num++;
     const ok = fait(e.rep), o = objectif(e, S.nom);
     const objHtml = ok ? `<div class="obj"><b>${esc(e.rep)}</b>${esc(e.poids)} kg</div>` : o ? `<div class="obj">${o.action === 'monter' ? 'monte à' : 'bats ça'}<b>${esc(o.court)}</b></div>` : '';
@@ -517,7 +530,7 @@ function ouvrirBilan() {
     <p class="petit">${esc(joli(S.date))} · ${DEMO ? 'mode exemple' : 'écrite dans ta V2.7'}</p></div>
     <div class="chiffres3"><div><b>${records.length}</b><span>record${records.length > 1 ? 's' : ''}</span></div><div><b>${series}</b><span>séries</span></div><div><b>${ent(tonnage)}</b><span>kg soulevés</span></div></div>
     ${comp.length ? `<div class="carte"><h3>Comparé à la semaine dernière</h3><div class="liste">${comp.map(c => `<div class="l"><span>${esc(c.nom)}</span><span class="d ${c.cls}">${esc(c.d)}</span></div>`).join('')}</div></div>` : ''}`;
-  const proch = (A?.semaine || []).find(x => x.date > S.date && x.etat !== 'repos');
+  const proch = (A?.semaine || []).find(x => x.date > S.date && x.etat !== 'repos' && x.etat !== 'barre');
   if (proch) $('#f-defile').insertAdjacentHTML('beforeend', `<p class="petit" style="text-align:center;margin:14px 0 8px">Prochaine séance : <b>${esc(nomCourt(proch.nom))}</b>, ${JOURS[deIso(proch.date).getDay()]}.</p>`);
   ['#f-repos', '#f-ajuste'].forEach(q => $(q).classList.add('cache'));
   $('#f-suivant-t').textContent = 'TERMINÉ'; $('#f-suivant-n').textContent = 'Retour à aujourd\'hui';

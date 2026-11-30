@@ -20,6 +20,7 @@ const DEMO_API = (function () {
   const seance = (date, nom, etat) => {
     const l = EXOS[nom];
     if (!l) return { date, trouve: true, nom, exercices: [], total: 0, faites: 0 };
+    if (etat === 'barre') return { date, trouve: true, nom, a_venir: true, exercices: l.map(([n, set], i) => ({ ligne: 10 + i, nom: n, set: String(set), rep: '', poids: '', barre: true })), total: 0, faites: 0 };
     const passe = etat === 'fait', partiel = etat === 'partiel';
     const ex = l.map(([n, set, rep, kg, repos], i) => {
       if (!set) return { ligne: 10 + i, nom: n, echauffement: true, set: '', rep: '', poids: '', rpe: '', repos: '', objectif: '', remarque: '', avant: null };
@@ -35,8 +36,8 @@ const DEMO_API = (function () {
   };
   const semaine = PROG.map((nom, i) => {
     const date = lundi(i);
-    let etat = nom === 'Repos' ? 'repos' : date < AUJ ? (i === 3 ? 'manque' : 'fait') : date === AUJ ? 'aujourdhui' : 'avenir';
-    return { date, nom, etat, total: (EXOS[nom] || []).filter(e => e[1]).length, faites: etat === 'fait' ? (EXOS[nom] || []).filter(e => e[1]).length : 0 };
+    let etat = nom === 'Repos' ? 'repos' : date < AUJ ? (i === 3 ? 'manque' : 'fait') : date === AUJ ? 'aujourdhui' : i === 4 ? 'barre' : 'avenir';
+    return { date, nom, etat, a_venir: etat === 'barre', total: etat === 'barre' ? 0 : (EXOS[nom] || []).filter(e => e[1]).length, faites: etat === 'fait' ? (EXOS[nom] || []).filter(e => e[1]).length : 0 };
   });
   const memoire = {};
   semaine.forEach(s => memoire[s.date] = seance(s.date, s.nom, s.etat));
