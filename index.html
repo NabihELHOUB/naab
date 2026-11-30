@@ -15,7 +15,7 @@
 <link rel="apple-touch-icon" href="img/icone-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Gochi+Hand&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=202611300332">
+<link rel="stylesheet" href="styles.css?v=202611300335">
 </head>
 <body>
 
@@ -152,8 +152,11 @@
   </div>
   <div class="carte">
     <h3>Comment ça marche</h3>
-    <p class="petit" style="margin-top:6px">L'appli lit le DieteLog (poids, calories, pas) et le programme V2.7 (séances) dans tes Google Sheets. Ce que tu notes pendant la séance est écrit directement dans la V2.7, cellule par cellule, et chaque changement est gardé dans « Naab appli - journal » sur ton Drive.
-    Les objectifs « Bats ça » viennent de ton propre historique : le poids monte quand tu atteins le nombre de reps après lequel ton coach monte d'habitude (souvent 9 sur les gros exercices). Sans réseau à la salle, tes séries attendent dans le téléphone et partent dès que ça revient.</p>
+    <p class="petit" style="margin-top:6px">L'appli lit tes deux fichiers Google : le carnet nutrition de ton coach (DieteLog : poids du matin, calories, pas) et ton programme (V2.7 : les séances). Ce que tu notes à la salle est écrit directement dans ton programme, et chaque changement est gardé dans « Naab appli - journal » sur ton Drive (rien n'est perdu, tout peut être remis).</p>
+    <p class="petit" style="margin-top:8px"><b>« Bats ça »</b> : le nombre de reps à faire aujourd'hui, une de plus que la dernière fois. Quand tu l'atteins sur toutes les séries, le poids monte (souvent à 9 reps sur les gros exercices, comme le fait ton coach).</p>
+    <p class="petit" style="margin-top:8px"><b>Force</b> : ce que tu pourrais soulever une seule fois, estimé avec la formule d'Epley (charge × (1 + reps ÷ 30)). Ça permet de comparer 80 kg × 8 et 85 kg × 6.</p>
+    <p class="petit" style="margin-top:8px"><b>Semaine complète</b> : tous tes full body prévus faits. Les séances bonus comptent en plus mais ne sont pas obligatoires.</p>
+    <p class="petit" style="margin-top:8px">Sans réseau à la salle, tes séries attendent dans le téléphone et partent dès que ça revient.</p>
   </div>
   <p class="petit" style="text-align:center;margin-top:14px" id="r-version"></p>
 </section>
@@ -178,7 +181,7 @@
   <button data-e="nutrition"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3v8a2 2 0 0 0 2 2v8M11 3v8a2 2 0 0 1-2 2M17 21V3c-2 0-3 2-3 6s1 5 3 5"/></svg>Nutrition</button>
 </nav>
 
-<script src="demo.js?v=202611300332"></script>
-<script src="app.js?v=202611300332"></script>
+<script src="demo.js?v=202611300335"></script>
+<script src="app.js?v=202611300335"></script>
 </body>
 </html>

@@ -28,7 +28,7 @@ const DEMO_API = (function () {
       const kgT = kg ? String(kg).replace('.', ',') : '';
       return {
         ligne: 10 + i, nom: (i > 3 ? '+ ' : '') + n, echauffement: false, set: String(set), rep: fait ? r : '?', poids: kgT, rpe: fait ? '8' : '', repos, objectif: typeof rep === 'number' ? rep + '-' + (rep + 2) + ' reps' : '', remarque: '',
-        avant: { rep: typeof rep === 'number' ? Array.from({ length: set }, (_, k) => rep - (k > 1 ? 1 : 0)).join(',') : rep, poids: kgT, rpe: '8', date: jour(-7) }
+        avant: { rep: /squat/i.test(n) && !/front/i.test(n) ? '9,9,9' : typeof rep === 'number' ? Array.from({ length: set }, (_, k) => rep - (k > 1 ? 1 : 0)).join(',') : rep, poids: kgT, rpe: '8', date: jour(-7) }
       };
     });
     return { date, trouve: true, onglet: 'NOV', col: 5, nom, exercices: ex, total: ex.filter(e => e.set).length, faites: ex.filter(e => e.set && e.rep !== '?').length };
@@ -59,20 +59,20 @@ const DEMO_API = (function () {
 
   // Courbes de force par exercice (progression réaliste, avec plateaux)
   const exercices = {};
-  const courbe = (cle, nom, depart, pas, reps) => {
-    const pts = []; let c = depart;
-    for (let n = -420; n < 0; n += 7) {
-      if (alea() < 0.12) continue;
-      if (alea() < 0.11) c += pas;
-      const r = reps + Math.floor(alea() * 3);
-      pts.push([jour(n), c, r, r <= 12 ? Math.round(c * (1 + r / 30) * 10) / 10 : null]);
+  const courbe = (cle, nom, fin, pas, reps, dernier) => {
+    const pts = []; let c = fin;
+    for (let n = -7; n >= -420; n -= 7) {
+      if (n < -7 && alea() < 0.12) continue;
+      const r = n === -7 && dernier ? dernier : reps + Math.floor(alea() * 3);
+      pts.unshift([jour(n), c, r, r <= 12 ? Math.round(c * (1 + r / 30) * 10) / 10 : null]);
+      if (alea() < 0.11) c = Math.max(pas * 4, c - pas);
     }
     const best = pts.reduce((m, p) => (p[3] || 0) > (m[3] || 0) ? p : m, pts[0]);
     exercices[cle] = { nom, points: pts, n: pts.length, record_kg: Math.max(...pts.map(p => p[1])), record_e1rm: best[3], record_date: best[0] };
   };
-  courbe('squat', 'Squat', 65, 2.5, 6); courbe('tempo bench', 'Tempo Bench', 55, 2.5, 7); courbe('bench press', 'Bench Press', 62.5, 2.5, 6);
-  courbe('rdl', 'RDL', 70, 5, 8); courbe('front squat', 'Front Squat', 50, 2.5, 7); courbe('ad press', 'Ad Press', 37.5, 1.25, 8);
-  courbe('rowing barre', 'Rowing barre', 55, 2.5, 9); courbe('hip thrust', 'Hip Thrust', 80, 5, 9);
+  courbe('squat', 'Squat', 82.5, 2.5, 7, 9); courbe('tempo bench', 'Tempo Bench', 67.5, 2.5, 7, 8); courbe('bench press', 'Bench Press', 75, 2.5, 6, 8);
+  courbe('rdl', 'RDL', 90, 5, 8, 10); courbe('front squat', 'Front Squat', 65, 2.5, 7, 9); courbe('ad press', 'Ad Press', 47.5, 1.25, 8, 10);
+  courbe('rowing barre', 'Rowing barre', 70, 2.5, 9, 11); courbe('hip thrust', 'Hip Thrust', 110, 5, 9, 11);
 
   const objectifs = {
     'squat|full body 1': { action: 'monter', poids: 85, poids_txt: '85', reps_vise: null, seuil: 9, raison: '9 reps propres sur les 3 séries : on monte.' },
@@ -89,7 +89,7 @@ const DEMO_API = (function () {
     genere_le: new Date(Date.now() - 50 * 60e3).toISOString(), phase: 'prise', poids, nutrition, cible_kcal: 2450,
     energie: { decision: 'manger_la_cible', kcal_moy: kMoy, cible_kcal: 2450, nouvelle_cible: 2450, pct_par_mois: 0.12, raison: 'sous la cible', pesees: 24, du: jour(-27), au: AUJ, depense: kMoy + 40 },
     seances, semaines: Object.values(semaines), exercices, objectifs,
-    coach: { semaine: lundi(-7), faites: 4, prevues: 5, signaux: [{ exo: 'Tempo Bench', seance: 'Full Body 1', raison: 'même charge depuis 4 séances sans progrès : à regarder' }], montees: [{ exo: 'Squat', seance: 'Full Body 1', poids: '85' }, { exo: 'Traction Pronation', seance: 'Full Body 1', poids: 'PDC' }] },
+    coach: { semaine: lundi(0), faites: 4, prevues: 5, signaux: [{ exo: 'Tempo Bench', seance: 'Full Body 1', raison: 'même charge depuis 4 séances sans progrès : à regarder' }], montees: [{ exo: 'Squat', seance: 'Full Body 1', poids: '85' }, { exo: 'Traction Pronation', seance: 'Full Body 1', poids: 'PDC' }] },
     mensurations, photos: []
   };
   const accueil = () => ({

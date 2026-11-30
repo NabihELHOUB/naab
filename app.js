@@ -44,7 +44,11 @@ const moyenne = l => { const v = l.filter(x => x != null && !isNaN(x)); return v
 const lire = k => { try { return JSON.parse(localStorage.getItem(CLE(k)) || 'null'); } catch (e) { return null; } };
 const garder = (k, v) => { try { localStorage.setItem(CLE(k), JSON.stringify(v)); } catch (e) { /* plein : tant pis pour le cache */ } };
 let toastMinuteur = null;
-function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('visible'); clearTimeout(toastMinuteur); toastMinuteur = setTimeout(() => el.classList.remove('visible'), 2600); }
+function toast(t, annuler) {
+  const el = $('#toast'); el.textContent = t;
+  if (annuler) { const b = document.createElement('button'); b.className = 'annuler'; b.textContent = 'Annuler'; b.onclick = () => { el.classList.remove('visible'); annuler(); }; el.appendChild(b); }
+  el.classList.add('visible'); clearTimeout(toastMinuteur); toastMinuteur = setTimeout(() => el.classList.remove('visible'), annuler ? 5000 : 2600);
+}
 function vibrer(ms) { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { } }
 
 // ---------- Appels au script Google ----------
@@ -153,7 +157,7 @@ function dessinerAccueil() {
 function dessinerSemaine() {
   if (A.aujourdhui && A.aujourdhui !== AUJ) { $('#semaine').innerHTML = '<div class="squelette" style="height:64px;flex:1"></div>'; return; }
   $('#semaine').innerHTML = (A.semaine || []).map((s, i) => {
-    const sym = { fait: '✓', repos: '–', aujourdhui: '•', partiel: '½', manque: '!', avenir: '', vide: '' }[s.etat] || '';
+    const sym = { fait: '✓', repos: '–', aujourdhui: '•', partiel: '½', manque: '×', avenir: '', vide: '' }[s.etat] || '';
     const lib = s.etat === 'repos' ? 'Repos' : nomCourt(s.nom).replace(/Full Body/i, 'FB');
     return `<button class="jour ${s.etat}" data-d="${s.date}" aria-label="${JOURS[deIso(s.date).getDay()]} : ${esc(lib)}, ${s.etat}"><div class="j">${JC[i]}</div><div class="r">${sym}</div><div class="n">${esc(lib)}</div></button>`;
   }).join('');
@@ -177,21 +181,23 @@ function dessinerTuiles() {
   const m7 = moyenne(der.map(x => x[1])), m14 = moyenne(av.map(x => x[1])), dp = m7 != null && m14 != null ? m7 - m14 : null;
   const n = joursNutri().filter(j => ecartJours(j.date, AUJ) < 7 && ecartJours(j.date, AUJ) >= 0);
   const k7 = moyenne(n.map(j => j.kcal)), p7 = moyenne(n.map(j => j.pas)), cible = R?.cible_kcal || 2450;
+  const tend = (R?.poids || []).length ? R.poids[R.poids.length - 1][2] : null;
   const tPoids = dp == null ? '' : (Math.abs(dp) < .1 ? '<span class="s">stable sur 7 jours</span>' : `<span class="s ${dp > 0 ? 'bon' : ''}">${signe(dp)} kg sur 7 jours</span>`);
   const ek = k7 != null ? k7 - cible : null;
   $('#tuiles').innerHTML =
-    `<button class="tuile" data-aller="progres" aria-label="Poids moyen"><span class="l">Poids · 7 j</span><span class="v">${kg1(m7)}<small>kg</small></span>${tPoids}</button>` +
-    `<button class="tuile" data-aller="nutrition" aria-label="Calories"><span class="l">Calories · 7 j</span><span class="v">${ent(k7)}</span><span class="s ${ek != null && ek < -100 ? 'mauvais' : ek != null && Math.abs(ek) <= 100 ? 'bon' : ''}">${ek == null ? '' : Math.abs(ek) <= 100 ? 'pile la cible' : (ek > 0 ? '+' : '−') + ent(Math.abs(ek)) + ' vs cible'}</span><div class="jauge"><i style="width:${Math.min(100, (k7 || 0) / cible * 100)}%"></i></div></button>` +
-    `<button class="tuile" data-aller="nutrition" aria-label="Pas"><span class="l">Pas · 7 j</span><span class="v">${p7 ? fr(p7 / 1000, 1) + '<small>k</small>' : '–'}</span><span class="s ${p7 >= 15000 ? 'bon' : p7 < 12000 ? 'mauvais' : ''}">${p7 ? (p7 >= 15000 ? 'objectif atteint' : 'objectif 15 k') : ''}</span><div class="jauge"><i style="width:${Math.min(100, (p7 || 0) / 150)}%"></i></div></button>`;
+    `<button class="tuile" data-aller="progres" aria-label="Poids moyen"><span class="l">Poids · tendance</span><span class="v">${kg1(tend ?? m7)}<small>kg</small></span>${tPoids}</button>` +
+    `<button class="tuile" data-aller="nutrition" aria-label="Calories"><span class="l">Calories · 7 derniers j</span><span class="v">${ent(k7)}</span><span class="s ${ek != null && ek < -150 ? 'mauvais' : ek != null && Math.abs(ek) <= 30 ? 'bon' : ''}">${ek == null ? '' : Math.abs(ek) <= 30 ? 'pile la cible' : (ek > 0 ? '+' : '−') + ent(Math.abs(ek)) + ' kcal vs cible'}</span><div class="jauge"><i style="width:${Math.min(100, (k7 || 0) / cible * 100)}%"></i></div></button>` +
+    `<button class="tuile" data-aller="nutrition" aria-label="Pas"><span class="l">Pas · 7 j</span><span class="v">${p7 ? ent(p7) : '–'}</span><span class="s ${p7 >= 15000 ? 'bon' : p7 < 12000 ? 'mauvais' : ''}">${p7 ? (p7 >= 15000 ? 'objectif atteint' : 'objectif 15 k') : ''}</span><div class="jauge"><i style="width:${Math.min(100, (p7 || 0) / 150)}%"></i></div></button>`;
 }
 function phraseEnergie(e) {
   if (!e || !e.decision) return null;
   const k = e.kcal_moy, c = e.cible_kcal;
+  const pk = (pesees().slice(-1)[0] || [0, 70])[1], km = (e.pct_par_mois || 0) * pk / 100, vise = signe(0.005 * pk, 1);
   switch (e.decision) {
     case 'manger_la_cible': return { titre: 'Mange ta cible', cls: 'jaune', txt: `Tu manges ${ent(k)} kcal par jour pour ${ent(c)} visées, et ton poids ne bouge pas. Atteins d'abord ta cible avant de la monter.` };
-    case 'monter': return { titre: `Monte à ${ent(e.nouvelle_cible)} kcal`, cls: 'jaune', txt: `Ton poids avance trop lentement pour une prise de muscle (${signe(e.pct_par_mois, 2)} % par mois, visé +0,5). On ajoute ${ent(e.nouvelle_cible - c)} kcal, pas plus.` };
-    case 'baisser': return { titre: `Descends à ${ent(e.nouvelle_cible)} kcal`, cls: 'alerte', txt: `Ton poids monte plus vite que prévu (${signe(e.pct_par_mois, 2)} % par mois). On retire ${ent(c - e.nouvelle_cible)} kcal.` };
-    case 'garder': return { titre: 'On ne touche à rien', cls: 'bon', txt: /pas ont changé/.test(e.raison) ? 'Tes pas ont beaucoup changé : un seul réglage à la fois, on attend une semaine.' : `Ton rythme est bon (${signe(e.pct_par_mois, 2)} % par mois). Garde ${ent(c)} kcal.` };
+    case 'monter': return { titre: `Monte à ${ent(e.nouvelle_cible)} kcal`, cls: 'jaune', txt: `Ton poids avance trop lentement pour une prise de muscle (${signe(km, 1)} kg par mois, visé ${vise}). On ajoute ${ent(e.nouvelle_cible - c)} kcal, pas plus.` };
+    case 'baisser': return { titre: `Descends à ${ent(e.nouvelle_cible)} kcal`, cls: 'alerte', txt: `Ton poids monte plus vite que prévu (${signe(km, 1)} kg par mois). On retire ${ent(c - e.nouvelle_cible)} kcal.` };
+    case 'garder': return { titre: 'On ne touche à rien', cls: 'bon', txt: /pas ont changé/.test(e.raison) ? 'Tes pas ont beaucoup changé : un seul réglage à la fois, on attend une semaine.' : `Ton rythme est bon (${signe(km, 1)} kg par mois). Garde ${ent(c)} kcal.` };
     default: return { titre: 'Encore quelques pesées', cls: '', txt: 'Il faut au moins 20 pesées sur 4 semaines pour calculer ta dépense réelle.' };
   }
 }
@@ -200,11 +206,11 @@ function dessinerMot() {
   const c = R.coach || {}, l = [], nrj = phraseEnergie(R.energie);
   const manque = c.prevues - c.faites;
   $('#mot-date').textContent = c.semaine ? 'semaine du ' + court(c.semaine) : '';
-  if (c.prevues) l.push({ cls: manque <= 0 ? 'bon' : manque === 1 ? '' : 'alerte', t: `<b>${c.faites} séance${c.faites > 1 ? 's' : ''} sur ${c.prevues}</b>${manque > 0 ? ' : ' + manque + ' sautée' + (manque > 1 ? 's' : '') + '.' : ', semaine complète.'}` });
+  if (c.prevues) l.push({ cls: manque <= 0 ? 'bon' : manque === 1 ? '' : 'alerte', t: `<b>${c.faites} séance${c.faites > 1 ? 's' : ''} faite${c.faites > 1 ? 's' : ''} sur ${c.prevues}</b>${manque > 0 ? '. La prochaine compte, pas celles d\'avant.' : ', semaine complète.'}` });
   (c.montees || []).slice(0, 3).forEach(m => l.push({ cls: 'bon', t: nombre(m.poids) ? `<b>${esc(m.exo)}</b> : monte à ${esc(String(m.poids).replace('.', ','))} kg à la prochaine ${esc(nomCourt(m.seance))}.` : `<b>${esc(m.exo)}</b> : objectif atteint, ajoute du lest ou passe à la variante plus dure.` }));
   (c.signaux || []).filter(s => !/neck|wrist|wrsit|poignet/i.test(s.exo)).slice(0, 2).forEach(s => l.push({ cls: 'alerte', t: `<b>${esc(s.exo)}</b> bloque : ${esc(s.raison.replace(/ : à regarder.*/, ''))}. Regarde sommeil et calories avant de toucher au poids.` }));
   if (nrj) l.push({ cls: nrj.cls, t: `<b>${esc(nrj.titre)}.</b> ${esc(nrj.txt)}` });
-  const titre = manque > 1 ? 'Semaine moyenne, on se rattrape.' : (c.montees || []).length ? 'Ça monte, continue.' : 'Semaine solide.';
+  const titre = manque > 1 ? 'On repart cette semaine.' : (c.montees || []).length ? 'Ça monte, continue.' : 'Semaine solide.';
   $('#mot').innerHTML = `<div class="tete"><img src="img/avatar.jpg" alt=""></div><div style="flex:1;min-width:0"><div class="ecrit">${titre}</div><ul>${l.map(x => `<li class="${x.cls}">${x.t}</li>`).join('')}</ul></div>`;
 }
 // Semaine complète = tous les Full Body prévus faits (le reste compte en bonus). Comme la maquette : 1 joker par mois.
@@ -227,10 +233,10 @@ function serieActuelle(l) {
 }
 function dessinerRegularite() {
   const l = semainesCompletes(); if (!l.length) return;
-  const n = serieActuelle(l), der = l.slice(-12);
+  const der = l.slice(-12), passees = der.filter(x => !x.encours), n = passees.filter(x => x.complete).length;
   const enCours = l[l.length - 1].encours ? l[l.length - 1] : null;
-  $('#regularite').innerHTML = `<div class="serie-semaines"><div class="nb">${n}</div><div><h3>semaine${n > 1 ? 's' : ''} complète${n > 1 ? 's' : ''} d'affilée</h3>
-    <p class="petit" style="margin-top:2px">${enCours ? `Cette semaine : ${enCours.fbFait} full body sur ${enCours.fb || '?'}.` : 'Tous tes full body faits = semaine complète.'}</p></div></div>
+  $('#regularite').innerHTML = `<div class="serie-semaines"><div class="nb">${n}<small style="font-size:15px;opacity:.6">/${passees.length}</small></div><div><h3>semaines complètes sur les ${passees.length} dernières</h3>
+    <p class="petit" style="margin-top:2px">${enCours ? `Cette semaine : ${enCours.fbFait} full body sur ${enCours.fb || '?'}.` : 'Semaine complète = tous tes full body prévus faits.'}</p></div></div>
     <div class="carres" aria-label="12 dernières semaines">${der.map(x => `<i class="${x.encours ? 'encours' : x.complete ? 'plein' : x.fait ? 'moitie' : ''}" title="${court(x.w)}"></i>`).join('')}</div>`;
 }
 
@@ -269,8 +275,8 @@ function objectif(e, nomSeance) {
   const o = R?.objectifs?.[cle(e.nom) + '|' + famille(nomSeance)];
   const av = e.avant ? lireSeries(e.avant.rep, e.avant.poids, e.set).filter(x => fait(x.rep)) : [];
   const avMax = av.length ? Math.max(...av.map(x => repsDe(x.rep))) : null;
-  if (o && o.action === 'monter') return { action: 'monter', poids: o.poids, poidsTxt: o.poids_txt || fr(o.poids, 2), reps: null, court: fr(o.poids, 2) + ' kg', grand: 'Monte à ' + (o.poids_txt || fr(o.poids, 2)) + ' kg', note: o.raison };
-  if (o && o.reps_vise) return { action: o.action, poids: o.poids, reps: o.reps_vise, court: o.reps_vise + ' reps', grand: 'Bats ça : ' + o.reps_vise + ' reps', note: o.action === 'signaler' ? 'Bloqué depuis 4 séances à ce poids. Pas de panique : vérifie sommeil et calories, et vise une rep de plus.' : 'Le poids montera à ' + fr(o.seuil, 1) + ' reps propres sur toutes les séries.' };
+  if (o && o.action === 'monter') return { action: 'monter', poids: o.poids, poidsTxt: o.poids_txt || fr(o.poids, 2), reps: null, court: fr(o.poids, 2) + ' kg', grand: 'Monte à ' + (o.poids_txt || fr(o.poids, 2)) + ' kg', note: (o.seuil ? 'Tu as fait ' + o.seuil + ' reps propres sur toutes les séries : le poids monte, comme le fait ton coach.' : o.raison) };
+  if (o && o.reps_vise) return { action: o.action, poids: o.poids, reps: o.reps_vise, court: o.reps_vise + ' reps', grand: 'Bats ça : ' + o.reps_vise + ' reps', note: o.action === 'signaler' ? 'Bloqué depuis 4 séances à ce poids. Vise une rep de plus. Si ça ne passe toujours pas : retire 10 % et remonte en 2 à 3 semaines, ou demande une variante à ton coach. Regarde aussi sommeil et calories.' : 'Le poids montera à ' + fr(o.seuil, 1) + ' reps propres sur toutes les séries.' };
   if (avMax) return { action: 'garder', poids: nombre(e.avant.poids), reps: avMax + 1, court: (avMax + 1) + ' reps', grand: 'Bats ça : ' + (avMax + 1) + ' reps', note: 'Une rep de plus que la semaine dernière.' };
   return null;
 }
@@ -287,7 +293,7 @@ async function chargerSeance(date) {
     garder('seance_' + date, frais);
     if (jourChoisi !== date) return;
     if (!SEANCE) { SEANCE = frais; dessinerSeance(); } else rafraichirSeance(frais);
-  } catch (e) { if (!SEANCE) $('#liste-exos').innerHTML = `<div class="vide-etat"><span class="main-ecrite">Pas de réseau.</span>Réessaie dans un instant.</div>`; }
+  } catch (e) { if (!SEANCE) $('#liste-exos').innerHTML = `<div class="vide-etat"><span class="main-ecrite">Pas de réseau.</span>Ta séance s'affichera dès que ça revient.<br><button class="btn second mini" style="margin-top:12px" onclick="chargerSeance(jourChoisi)">Réessayer</button></div>`; }
 }
 const travailDe = S => S.exercices.map((e, i) => ({ e, i })).filter(x => String(x.e.set).trim());
 function dessinerSeance() {
@@ -308,7 +314,7 @@ function dessinerSeance() {
     const ok = fait(e.rep), o = objectif(e, S.nom);
     const objHtml = ok ? `<div class="obj"><b>${esc(e.rep)}</b>${esc(e.poids)} kg</div>` : o ? `<div class="obj">${o.action === 'monter' ? 'monte à' : 'bats ça'}<b>${esc(o.court)}</b></div>` : '';
     return `<button class="ligne-exo ${ok ? 'fini' : ''}" data-i="${i}"><div class="rond">${ok ? '✓' : num}</div><div style="min-width:0"><div class="nom">${esc(e.nom.replace(/^\+\s*/, ''))}</div>
-      <div class="info">${esc(e.set)} série${String(e.set).trim() === '1' ? '' : 's'}${e.poids ? ' · ' + esc(e.poids) + ' kg' : ''}${e.rpe ? ' · RPE ' + esc(e.rpe) : ''}</div></div>${objHtml}</button>`;
+      <div class="info">${esc(e.set)} série${String(e.set).trim() === '1' ? '' : 's'}${e.poids ? ' · ' + esc(e.poids) + ' kg' : ''}${e.rpe ? ' · effort ' + esc(e.rpe) + '/10' : ''}</div></div>${objHtml}</button>`;
   }).join('');
   $$('#liste-exos .ligne-exo[data-i]').forEach(b => b.onclick = () => ouvrirExo(+b.dataset.i));
 }
@@ -361,19 +367,19 @@ function ouvrirExo(i) {
   // Montée de charge : les séries pas encore faites partent directement au nouveau poids
   if (o?.action === 'monter' && !EXO.series.some(x => x.ok)) EXO.series.forEach(x => { x.poids = o.poidsTxt || fr(o.poids, 2); });
   const av = e.avant ? `<div class="avant">la semaine dernière<b>${esc(e.avant.rep)}</b>${esc(e.avant.poids)} kg</div>` : '';
-  const bats = o ? `<div class="bats ${o.action}"><div><div class="t">${o.action === 'monter' ? 'Objectif du jour' : o.action === 'signaler' ? 'Objectif du jour · à surveiller' : 'Objectif du jour'}</div><div class="v">${esc(o.grand)}</div>${o.action === 'signaler' ? `<div class="note">${esc(o.note)}</div>` : ''}</div>${av}</div>`
+  const bats = o ? `<div class="bats ${o.action}"><div><div class="t">${o.action === 'monter' ? 'Objectif du jour' : o.action === 'signaler' ? 'Objectif du jour · à surveiller' : 'Objectif du jour'}</div><div class="v">${esc(o.grand)}</div>${o.action !== 'garder' && o.note ? `<div class="note">${esc(o.note)}</div>` : ''}</div>${av}</div>`
     : (av ? `<div class="bats"><div><div class="t">Objectif du jour</div><div class="v">Fais mieux qu'avant</div></div>${av}</div>` : '');
   const kg = nombre(String(e.poids).split('/')[0]);
   const barre = kg && kg > 20 && BARRE.test(e.nom) && !PAS_BARRE.test(e.nom) ? dessinBarre(o?.action === 'monter' ? o.poids : kg) : '';
   const cibleReps = o?.reps || '';
   $('#f-etape').textContent = 'Exercice ' + (pos + 1) + ' sur ' + T.length;
   $('#f-defile').innerHTML = `<h2 class="exo-titre">${esc(e.nom.replace(/^\+\s*/, ''))}</h2>
-    <div>${e.set ? `<span class="pastille">${esc(e.set)} série${String(e.set).trim() === '1' ? '' : 's'}</span>` : ''}${e.rpe ? `<span class="pastille">RPE ${esc(e.rpe)}</span>` : ''}${e.repos ? `<span class="pastille">repos ${esc(e.repos)}</span>` : ''}${e.objectif ? `<span class="pastille">${esc(e.objectif)}</span>` : ''}</div>
+    <div>${e.set ? `<span class="pastille">${esc(e.set)} série${String(e.set).trim() === '1' ? '' : 's'}</span>` : ''}${e.rpe ? `<span class="pastille">effort ${esc(e.rpe)}/10</span>` : ''}${e.repos ? `<span class="pastille">repos ${esc(e.repos)}</span>` : ''}${e.objectif ? `<span class="pastille">${esc(e.objectif)}</span>` : ''}</div>
     ${bats}${barre}
     <div class="series-tete"><span>#</span><span>Reps</span><span>Kg</span><span>✓</span></div>
     <div id="f-series"></div>
     <button class="btn second mini ajout-serie" id="f-ajout">+ Ajouter une série</button>
-    <div class="champ-libre"><input id="f-rpe" inputmode="decimal" placeholder="RPE" value="${esc(e.rpe && fait(e.rep) ? e.rpe : '')}" aria-label="RPE ressenti"><textarea id="f-rem" rows="1" placeholder="Remarque (réglage, sensations…)" aria-label="Remarque">${esc(e.remarque)}</textarea></div>
+    <div class="champ-libre"><input id="f-rpe" inputmode="decimal" placeholder="Effort /10" value="${esc(e.rpe && fait(e.rep) ? e.rpe : '')}" aria-label="RPE ressenti"><textarea id="f-rem" rows="1" placeholder="Remarque (réglage, sensations…)" aria-label="Remarque">${esc(e.remarque)}</textarea></div>
     ${e.remarque && !fait(e.rep) ? '' : ''}<div class="etat-envoi" id="f-etat"></div>`;
   dessinerSeriesExo(cibleReps, o);
   $('#f-ajout').onclick = () => { const d = EXO.series[EXO.series.length - 1]; EXO.series.push({ rep: '?', poids: d ? d.poids : '', g: d ? d.g : 0, ok: false }); EXO.modifie = true; dessinerSeriesExo(cibleReps, o); };
@@ -416,7 +422,9 @@ function dessinerSeriesExo(cibleReps, o) {
       const av = avant[k] && fait(avant[k].rep) ? avant[k] : null;
       const record = av && ((nombre(x.poids) || 0) > (nombre(av.poids) || 0) || ((nombre(x.poids) || 0) === (nombre(av.poids) || 0) && repsDe(x.rep) > repsDe(av.rep)));
       dessinerSeriesExo(cibleReps, o);
-      if (record) { $$('#f-series .serie')[k]?.classList.add('record'); toast('Record battu : ' + x.rep + ' × ' + x.poids + ' kg'); vibrer([30, 40, 30]); } else vibrer(20);
+      const defaire = () => { x.ok = false; x.rep = '?'; EXO.modifie = true; arreterRepos(); dessinerSeriesExo(cibleReps, o); sauverExo(EXO.i, true); };
+      if (record) { $$('#f-series .serie')[k]?.classList.add('record'); toast('Mieux que la semaine dernière : ' + x.rep + ' × ' + x.poids + ' kg', defaire); vibrer([30, 40, 30]); }
+      else { toast('Série ' + (k + 1) + ' notée : ' + x.rep + ' × ' + x.poids + ' kg', defaire); vibrer(20); }
       sauverExo(EXO.i, true);
       if (EXO.series.some(y => !y.ok)) lancerRepos();
     };
@@ -475,9 +483,10 @@ function ouvrirBilan() {
   $('#f-etape').textContent = nomCourt(S.nom);
   $('#f-defile').innerHTML = `<div class="bravo"><img class="perso-fin" src="img/perso-detoure.png" alt=""><h2>Séance <span class="surligne">validée</span></h2>
     <p class="petit">${esc(joli(S.date))} · ${DEMO ? 'mode exemple' : 'écrite dans ta V2.7'}</p></div>
-    <div class="chiffres3"><div><b>${records.length}</b><span>record${records.length > 1 ? 's' : ''}</span></div><div><b>${series}</b><span>séries</span></div><div><b>${tonnage >= 1000 ? fr(tonnage / 1000, 1) + ' t' : ent(tonnage) + ' kg'}</b><span>soulevés</span></div></div>
-    ${records.length ? `<div class="carte"><h3>Tes records du jour</h3><div class="liste">${records.map(r => `<div class="l"><span>${esc(r.split(' · ')[0])}</span><span class="d bon">${esc(r.split(' · ')[1])}</span></div>`).join('')}</div></div>` : ''}
+    <div class="chiffres3"><div><b>${records.length}</b><span>record${records.length > 1 ? 's' : ''}</span></div><div><b>${series}</b><span>séries</span></div><div><b>${ent(tonnage)}</b><span>kg soulevés</span></div></div>
     ${comp.length ? `<div class="carte"><h3>Comparé à la semaine dernière</h3><div class="liste">${comp.map(c => `<div class="l"><span>${esc(c.nom)}</span><span class="d ${c.cls}">${esc(c.d)}</span></div>`).join('')}</div></div>` : ''}`;
+  const proch = (A?.semaine || []).find(x => x.date > S.date && x.etat !== 'repos');
+  if (proch) $('#f-defile').insertAdjacentHTML('beforeend', `<p class="petit" style="text-align:center;margin:14px 0 8px">Prochaine séance : <b>${esc(nomCourt(proch.nom))}</b>, ${JOURS[deIso(proch.date).getDay()]}.</p>`);
   $('#f-repos').classList.add('cache');
   $('#f-suivant-t').textContent = 'TERMINÉ'; $('#f-suivant-n').textContent = 'Retour à aujourd\'hui';
   $('#f-suivant').onclick = () => { $('#f-repos').classList.remove('cache'); fermerFeuille(); aller('accueil'); };
@@ -625,6 +634,11 @@ async function photoUrl(nom) {
 function dessinerPhotos() {
   const dates = R?.photos || [];
   if (!dates.length) { $('#p-photos').innerHTML = `<p class="petit">${DEMO ? 'Pas de photos en mode exemple : tes vraies photos de bilan s\'affichent ici, côte à côte.' : 'Pas encore de photos de bilan.'}</p>`; return; }
+  if (!sessionStorage.getItem('naab_photos')) {
+    $('#p-photos').innerHTML = `<p class="petit">${dates.length} bilans photo, du ${esc(court(dates[0]))} ${deIso(dates[0]).getFullYear()} au ${esc(court(dates[dates.length - 1]))} ${deIso(dates[dates.length - 1]).getFullYear()}. Elles restent sur ton Drive et ne s'affichent que si tu le demandes.</p><button class="btn second" style="width:100%;margin-top:12px" id="ph-voir">Voir mes photos avant / après</button>`;
+    $('#ph-voir').onclick = () => { sessionStorage.setItem('naab_photos', '1'); dessinerPhotos(); };
+    return;
+  }
   const a = dates[0], b = dates[dates.length - 1];
   const opt = sel => dates.map(d => `<option value="${d}" ${d === sel ? 'selected' : ''}>${esc(court(d))} ${deIso(d).getFullYear()}</option>`).join('');
   $('#p-photos').innerHTML = `<div class="segments" id="ph-vue"><button data-v="face" class="${vueP === 'face' ? 'actif' : ''}">Face</button><button data-v="profil" class="${vueP === 'profil' ? 'actif' : ''}">Profil</button><button data-v="dos" class="${vueP === 'dos' ? 'actif' : ''}">Dos</button></div>
@@ -639,8 +653,8 @@ function dessinerPhotos() {
 function dessinerRegulProgres() {
   const l = semainesCompletes().slice(-26); if (!l.length) return;
   const an = (R.seances || []).filter(s => s.faite && s.date.slice(0, 4) === AUJ.slice(0, 4)).length;
-  const n = serieActuelle(semainesCompletes());
-  $('#p-regul').innerHTML = `<div class="duo" style="margin-top:0"><div style="box-shadow:none;background:var(--carte-2)"><span>séances en ${AUJ.slice(0, 4)}</span><b>${an}</b></div><div style="box-shadow:none;background:var(--carte-2)"><span>semaines complètes d'affilée</span><b>${n}</b></div></div>
+  const n = semainesCompletes().filter(x => !x.encours && x.complete && x.w.slice(0, 4) === AUJ.slice(0, 4)).length;
+  $('#p-regul').innerHTML = `<div class="duo" style="margin-top:0"><div style="box-shadow:none;background:var(--carte-2)"><span>séances en ${AUJ.slice(0, 4)}</span><b>${an}</b></div><div style="box-shadow:none;background:var(--carte-2)"><span>semaines complètes en ${AUJ.slice(0, 4)}</span><b>${n}</b></div></div>
     <div class="calendrier" aria-label="Une case par semaine, plus foncée quand tu as fait plus de séances">${l.map(x => { const r = x.tot ? x.fait / x.tot : 0; return `<i class="${r >= 1 ? 'n3' : r >= .66 ? 'n2' : r > 0 ? 'n1' : ''}" title="semaine du ${court(x.w)} : ${x.fait}/${x.tot}"></i>`; }).join('')}</div>
     <p class="petit" style="margin-top:8px">Une case = une semaine. Plus elle est foncée, plus tu as fait de séances prévues.</p>`;
 }
@@ -654,8 +668,9 @@ function dessinerNutrition() {
     $('#n-decision').innerHTML = `<div class="etiquette">Décision de la semaine</div><div class="quoi"><span class="surligne">${esc(nrj.titre)}</span></div><p class="pourquoi">${esc(nrj.txt)}</p>
       <p class="petit" style="margin-top:8px">Calculé sur tes ${e.pesees} pesées et tes calories du ${esc(court(e.du))} au ${esc(court(e.au))}, comme le fait ton coach : moyenne, pas de panique sur un jour.</p>`;
     $('#n-sous').textContent = 'Du ' + court(e.du) + ' au ' + court(e.au);
-    $('#n-duo').innerHTML = `<div><span>Dépense réelle estimée</span><b>${ent(e.depense)}<small> kcal/j</small></b><span>calories mangées − variation du poids</span></div>
-      <div><span>Rythme du poids</span><b>${e.pct_par_mois != null ? signe(e.pct_par_mois, 2) : '–'}<small> %/mois</small></b><span>visé en prise : +0,5</span></div>`;
+    const pk = (pesees().slice(-1)[0] || [0, 70])[1], kgMois = e.pct_par_mois != null ? e.pct_par_mois * pk / 100 : null;
+    $('#n-duo').innerHTML = `<div><span>Ton corps brûle environ</span><b>${ent(e.depense)}<small> kcal/j</small></b><span>calculé avec ce que tu manges et l'évolution de ton poids</span></div>
+      <div><span>Ton poids bouge de</span><b>${kgMois != null ? signe(kgMois, 1) : '–'}<small> kg/mois</small></b><span>visé en prise de muscle : ${signe(0.005 * pk, 1)} kg/mois</span></div>`;
   }
   const j = joursNutri().filter(x => ecartJours(x.date, AUJ) < 28 && x.date <= AUJ), cible = R?.cible_kcal || 2450;
   $('#n-kcal-cible').textContent = 'cible ' + ent(cible) + ' kcal';
@@ -663,7 +678,7 @@ function dessinerNutrition() {
   if (kc.length) graphe($('#n-kcal'), { barres: kc.map(x => [jourNum(x.date), x.kcal, x.kcal < cible - 100 ? 'sous' : '']), cible, min: Math.min(1500, ...kc.map(x => x.kcal)) - 100, format: v => ent(v),
     etiquettes: [[jourNum(kc[0].date), court(kc[0].date)], [jourNum(kc[kc.length - 1].date), court(kc[kc.length - 1].date)]],
     bulle: p => { const x = kc.find(y => jourNum(y.date) === p[0]); $('#n-kcal-bulle').innerHTML = `${esc(joli(x.date))} : <b>${ent(x.kcal)} kcal</b> (${x.kcal >= cible ? '+' : '−'}${ent(Math.abs(x.kcal - cible))} vs cible)`; } });
-  $('#n-kcal-bulle').innerHTML = kc.length ? `Moyenne : <b>${ent(moyenne(kc.map(x => x.kcal)))} kcal</b>. Les barres grises sont sous la cible.` : 'Pas de calories notées.';
+  $('#n-kcal-bulle').innerHTML = kc.length ? `Moyenne sur ${kc.length} jours : <b>${ent(moyenne(kc.map(x => x.kcal)))} kcal</b>. Les barres grises sont sous la cible.` : 'Pas de calories notées.';
   const ps = j.filter(x => x.pas);
   if (ps.length) graphe($('#n-pas'), { barres: ps.map(x => [jourNum(x.date), x.pas, x.pas < 15000 ? 'sous' : '']), cible: 15000, min: 0, format: v => fr(v / 1000, 0) + 'k',
     etiquettes: [[jourNum(ps[0].date), court(ps[0].date)], [jourNum(ps[ps.length - 1].date), court(ps[ps.length - 1].date)]],
