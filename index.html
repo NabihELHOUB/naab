@@ -15,7 +15,7 @@
 <link rel="apple-touch-icon" href="img/icone-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Gochi+Hand&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=202611300340">
+<link rel="stylesheet" href="styles.css?v=202611300709">
 </head>
 <body>
 
@@ -48,7 +48,7 @@
 <section class="ecran" id="e-accueil" aria-label="Aujourd'hui">
   <div class="entete">
     <div><div class="titre">Aujourd'hui</div><div class="sous" id="date-jour"></div></div>
-    <button class="avatar" id="b-reglages" aria-label="Réglages"><img src="img/avatar.jpg" alt=""></button>
+    <button class="avatar-lien" id="b-reglages"><span class="avatar"><img src="img/avatar.jpg" alt=""></span>Réglages</button>
   </div>
   <div class="heros">
     <img class="perso" src="img/perso-detoure.png" alt="">
@@ -168,6 +168,7 @@
   <div class="haut"><span class="etape" id="f-etape"></span><button class="btn mini second" id="f-fermer">Fermer</button></div>
   <div class="defile" id="f-defile"></div>
   <div class="pied-feuille">
+    <div class="ajuste" id="f-ajuste"><button data-d="30" aria-label="Ajouter 30 secondes de repos">+30 s</button><button data-d="-30" aria-label="Enlever 30 secondes de repos">−30 s</button></div>
     <button class="repos" id="f-repos" aria-label="Minuteur de repos"><span>repos</span><b id="f-repos-v">–</b></button>
     <button class="ensuite" id="f-suivant"><div style="min-width:0"><div class="t" id="f-suivant-t">ENSUITE</div><div class="n" id="f-suivant-n"></div></div>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
@@ -181,7 +182,7 @@
   <button data-e="nutrition"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3v8a2 2 0 0 0 2 2v8M11 3v8a2 2 0 0 1-2 2M17 21V3c-2 0-3 2-3 6s1 5 3 5"/></svg>Nutrition</button>
 </nav>
 
-<script src="demo.js?v=202611300340"></script>
-<script src="app.js?v=202611300340"></script>
+<script src="demo.js?v=202611300709"></script>
+<script src="app.js?v=202611300709"></script>
 </body>
 </html>

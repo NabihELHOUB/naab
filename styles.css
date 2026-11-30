@@ -1,8 +1,8 @@
 /* Naab V2 — système de design. Rôles de couleurs, clair + sombre. Voir da/APPLI-V2.md et da/ASSOCIATIONS.md. */
 :root{
   --fond:#F4F4F2; --carte:#FFFFFF; --carte-2:#F7F7F5; --encre:#111111; --encre-2:#55565A; --encre-3:#6E6F74; --trait:#E4E4E0;
-  --accent:#FFE04A; --accent-encre:#111; --vert:#1E8A4B; --vert-fond:#E3F4E9; --rouge:#C2352B; --rouge-fond:#FBE7E4;
-  --bleu:#2F6FDB; --verre:rgba(255,255,255,.66); --verre-bord:rgba(255,255,255,.92); --ombre:0 1px 0 #0000000a, 0 0 0 1px #0000000a;
+  --accent:#FFE04A; --accent-encre:#111; --accent-trait:#9A7300; --vert:#157040; --vert-fond:#E3F4E9; --rouge:#C2352B; --rouge-fond:#FBE7E4;
+  --bleu:#2361C9; --verre:rgba(255,255,255,.66); --verre-bord:rgba(255,255,255,.92); --ombre:0 1px 0 #0000000a, 0 0 0 1px #0000000a;
   --noir-btn:#111; --noir-btn-texte:#fff;
   --sf:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;
   --sfd:-apple-system,BlinkMacSystemFont,"SF Pro Display","Helvetica Neue",system-ui,sans-serif;
@@ -15,7 +15,7 @@
 @media (prefers-color-scheme: dark){
   :root{
     --fond:#0E0F10; --carte:#1A1B1D; --carte-2:#222326; --encre:#F2F2F0; --encre-2:#B4B5B9; --encre-3:#96979C; --trait:#2C2D30;
-    --accent:#FFE04A; --vert:#4CC47F; --vert-fond:#16301F; --rouge:#FF6B5E; --rouge-fond:#3A1814; --bleu:#6EA0FF;
+    --accent:#FFE04A; --accent-trait:#FFE04A; --vert:#4CC47F; --vert-fond:#16301F; --rouge:#FF6B5E; --rouge-fond:#3A1814; --bleu:#6EA0FF;
     --verre:rgba(30,31,34,.72); --verre-bord:rgba(255,255,255,.08); --ombre:0 0 0 1px #ffffff0d;
     --noir-btn:#F2F2F0; --noir-btn-texte:#111;
   }
@@ -64,7 +64,8 @@ h3{font-size:17px;font-weight:700;letter-spacing:-.2px}
 .petit{font-size:13px;color:var(--encre-2);line-height:1.5}
 .main-ecrite{font-family:var(--main);font-weight:400}
 .surligne{background:linear-gradient(transparent 55%,var(--accent) 55% 92%,transparent 92%);padding:0 3px;color:inherit}
-@media (prefers-color-scheme: dark){.surligne{color:var(--encre)}}
+/* Sombre : jamais de texte clair sur fond jaune (1,2:1). Le mot est écrit en jaune et souligné (13:1). */
+@media (prefers-color-scheme: dark){.surligne{background:none;color:var(--accent);text-decoration:underline 3px var(--accent);text-underline-offset:5px;padding:0}}
 .gros-chiffre{font-family:var(--sfd);font-size:56px;font-weight:750;letter-spacing:-2.5px;line-height:.95}
 .gros-chiffre .u{font-size:20px;font-weight:600;letter-spacing:0;color:var(--encre-2);margin-left:4px}
 .delta{display:inline-flex;align-items:center;gap:3px;font-size:13.5px;font-weight:700;padding:3px 8px;border-radius:999px}
@@ -125,7 +126,7 @@ h3{font-size:17px;font-weight:700;letter-spacing:-.2px}
 .carres i{width:16px;height:16px;border-radius:5px;background:var(--trait);display:block}
 .carres i.plein{background:var(--encre)}
 .carres i.moitie{background:linear-gradient(135deg,var(--encre) 50%,var(--trait) 50%)}
-.carres i.encours{box-shadow:inset 0 0 0 2px var(--accent);background:transparent}
+.carres i.encours{box-shadow:inset 0 0 0 2px var(--accent-trait);background:transparent}
 .mot{display:flex;gap:12px;align-items:flex-start}
 .mot .tete{width:52px;height:52px;border-radius:16px;overflow:hidden;flex:none;background:var(--carte-2)}
 .mot .tete img{width:100%;height:100%;object-fit:cover;object-position:50% 15%}
@@ -133,7 +134,7 @@ h3{font-size:17px;font-weight:700;letter-spacing:-.2px}
 .mot ul{list-style:none;padding:0;margin-top:6px;display:grid;gap:7px}
 .mot li{font-size:14px;line-height:1.4;padding-left:16px;position:relative}
 .mot li::before{content:"";position:absolute;left:2px;top:7px;width:7px;height:7px;border-radius:50%;background:var(--encre-3)}
-.mot li.bon::before{background:var(--vert)}.mot li.alerte::before{background:var(--rouge)}.mot li.jaune::before{background:var(--accent)}
+.mot li.bon::before{background:var(--vert)}.mot li.alerte::before{background:var(--rouge)}.mot li.jaune::before{background:var(--accent-trait)}
 
 /* ---------- Séance ---------- */
 .navjour{display:flex;align-items:center;gap:8px;margin:2px 0 6px}
@@ -142,12 +143,12 @@ h3{font-size:17px;font-weight:700;letter-spacing:-.2px}
 .seance-tete h1{font-family:var(--sfd);font-size:28px;font-weight:800;letter-spacing:-.7px;line-height:1.08;margin-top:6px}
 .fil{display:flex;gap:4px;margin:12px 0 4px}
 .fil i{flex:1;height:5px;border-radius:9px;background:var(--trait)}
-.fil i.fait{background:var(--encre)}.fil i.ici{background:var(--accent)}
+.fil i.fait{background:var(--encre)}.fil i.ici{background:var(--accent-trait)}
 .liste-exos{display:grid;gap:8px;margin-top:12px}
 .ligne-exo{display:flex;align-items:center;gap:12px;background:var(--carte);border-radius:20px;padding:14px;box-shadow:var(--ombre);text-align:left;width:100%;min-height:68px}
 .ligne-exo .rond{width:34px;height:34px;border-radius:50%;border:1.5px dashed var(--encre-3);display:grid;place-items:center;font-weight:800;font-size:14px;flex:none;color:var(--encre-3)}
 .ligne-exo.fini .rond{background:var(--encre);border:0;color:var(--fond)}
-.ligne-exo.encours .rond{border:2px solid var(--accent);color:var(--encre)}
+.ligne-exo.encours .rond{border:2px solid var(--accent-trait);color:var(--encre)}
 .ligne-exo .nom{font-weight:700;font-size:16px;letter-spacing:-.2px}
 .ligne-exo .info{font-size:12.5px;color:var(--encre-2);margin-top:2px}
 .ligne-exo .obj{margin-left:auto;text-align:right;flex:none;font-size:12px;color:var(--encre-2)}
@@ -230,7 +231,7 @@ h3{font-size:17px;font-weight:700;letter-spacing:-.2px}
 .graphe .ligne{fill:none;stroke:var(--encre);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
 .graphe .aire{fill:var(--encre);opacity:.07}
 .graphe .point{fill:var(--encre-3);opacity:.55}
-.graphe .cible{stroke:var(--accent);stroke-width:2;stroke-dasharray:5 4}
+.graphe .cible{stroke:var(--accent-trait);stroke-width:2;stroke-dasharray:5 4}
 .graphe .barre-g{fill:var(--encre);opacity:.85}
 .graphe .barre-g.sous{fill:var(--encre-3);opacity:.5}
 .graphe .curseur{stroke:var(--encre-2);stroke-width:1}
@@ -313,6 +314,22 @@ h3{font-size:17px;font-weight:700;letter-spacing:-.2px}
 @media (min-width:700px){body{padding-top:calc(var(--haut) + 20px)}}
 
 .segments button{min-height:44px}
-.toast .annuler{margin-left:12px;font-weight:800;color:var(--accent);text-decoration:underline;min-height:32px;font-size:inherit}
+/* le toast est noir en clair, blanc en sombre : le jaune y était illisible en sombre */
+.toast .annuler{margin-left:12px;font-weight:800;color:inherit;text-decoration:underline;min-height:32px;font-size:inherit}
 
-.serie.pre .in-rep{outline:2px dashed var(--accent);outline-offset:-2px}
+.serie.pre .in-rep{outline:2px dashed var(--accent-trait);outline-offset:-2px}
+
+/* ---------- Vague 3 ---------- */
+/* Avatar + libellé « Réglages » (découvrabilité) */
+.avatar-lien{display:flex;flex-direction:column;align-items:center;gap:3px;flex:none;font-size:10.5px;font-weight:650;color:var(--encre-2);min-width:52px}
+.avatar-lien .avatar{display:block}
+/* Chrono : −30 s / +30 s (comme Bevel) */
+.ajuste{display:flex;flex-direction:column;gap:4px;flex:none}
+.ajuste button{width:48px;height:26px;border-radius:9px;background:var(--carte);box-shadow:var(--ombre);font-size:12px;font-weight:750;color:var(--encre)}
+.ajuste button:active{transform:scale(.95)}
+/* Aide effort /10 */
+.aide-effort{font-size:12.5px;color:var(--encre-2);line-height:1.45;margin-top:8px;background:var(--carte-2);border-radius:12px;padding:9px 12px}
+.aide-effort b{color:var(--encre)}
+/* Statut d'envoi par exercice */
+.envoi{display:inline-block;font-size:11.5px;font-weight:700;margin-left:6px}
+.envoi.ok{color:var(--vert)}.envoi.attente{color:var(--rouge)}

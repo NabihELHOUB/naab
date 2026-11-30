@@ -69,6 +69,11 @@ function afficherSync() {
   const n = file().length, el = $('#seance-sync');
   el.textContent = n ? n + ' exercice' + (n > 1 ? 's' : '') + ' en attente de réseau' : (DEMO ? 'Mode exemple : rien n\'est écrit' : 'Écrit directement dans ta V2.7');
   el.style.color = n ? 'var(--rouge)' : '';
+  try { if (SEANCE && !feuilleOuverte && $('#liste-exos .ligne-exo')) dessinerSeance(); } catch (e) { /* pas encore prêt au démarrage */ }
+}
+function statutEnvoi(S, e, ok) {
+  if (file().some(x => x.date === S.date && x.ligne === e.ligne)) return '<span class="envoi attente">· en attente de réseau</span>';
+  return ok && !DEMO ? '<span class="envoi ok">· ✓ dans la V2.7</span>' : '';
 }
 async function viderFile() {
   let f = file();
@@ -319,7 +324,7 @@ function dessinerSeance() {
     const ok = fait(e.rep), o = objectif(e, S.nom);
     const objHtml = ok ? `<div class="obj"><b>${esc(e.rep)}</b>${esc(e.poids)} kg</div>` : o ? `<div class="obj">${o.action === 'monter' ? 'monte à' : 'bats ça'}<b>${esc(o.court)}</b></div>` : '';
     return `<button class="ligne-exo ${ok ? 'fini' : ''}" data-i="${i}"><div class="rond">${ok ? '✓' : num}</div><div style="min-width:0"><div class="nom">${esc(e.nom.replace(/^\+\s*/, ''))}</div>
-      <div class="info">${esc(e.set)} série${String(e.set).trim() === '1' ? '' : 's'}${e.poids ? ' · ' + esc(e.poids) + ' kg' : ''}${e.rpe ? ' · effort ' + esc(e.rpe) + '/10' : ''}</div></div>${objHtml}</button>`;
+      <div class="info">${esc(e.set)} série${String(e.set).trim() === '1' ? '' : 's'}${e.poids ? ' · ' + esc(e.poids) + ' kg' : ''}${e.rpe ? ' · effort ' + esc(e.rpe) + '/10' : ''}${statutEnvoi(S, e, ok)}</div></div>${objHtml}</button>`;
   }).join('');
   $$('#liste-exos .ligne-exo[data-i]').forEach(b => b.onclick = () => ouvrirExo(+b.dataset.i));
 }
@@ -385,6 +390,7 @@ function ouvrirExo(i) {
     <div id="f-series"></div>
     <button class="btn second mini ajout-serie" id="f-ajout">+ Ajouter une série</button>
     <div class="champ-libre"><input id="f-rpe" inputmode="decimal" placeholder="Effort /10" value="${esc(e.rpe && fait(e.rep) ? e.rpe : '')}" aria-label="RPE ressenti"><textarea id="f-rem" rows="1" placeholder="Remarque (réglage, sensations…)" aria-label="Remarque">${esc(e.remarque)}</textarea></div>
+    <p class="aide-effort"><b>Effort /10</b> = combien de reps il te restait. <b>10</b> : plus une seule possible · <b>9</b> : encore 1 · <b>8</b> : encore 2 · <b>7</b> : encore 3.</p>
     ${e.remarque && !fait(e.rep) ? '' : ''}<div class="etat-envoi" id="f-etat"></div>`;
   dessinerSeriesExo(cibleReps, o);
   $('#f-ajout').onclick = () => { const d = EXO.series[EXO.series.length - 1]; EXO.series.push({ rep: '?', poids: d ? d.poids : '', g: d ? d.g : 0, ok: false }); EXO.modifie = true; dessinerSeriesExo(cibleReps, o); };
@@ -394,7 +400,8 @@ function ouvrirExo(i) {
   $('#f-suivant-t').textContent = suiv ? 'ENSUITE' : 'DERNIER EXERCICE';
   $('#f-suivant-n').textContent = suiv ? suiv.e.nom.replace(/^\+\s*/, '') : 'Terminer la séance';
   $('#f-suivant').onclick = () => { sauverExo(i); if (suiv) ouvrirExo(suiv.i); else { fermerFeuille(); ouvrirBilan(); } };
-  EXO.repos = repEnSec(e.repos);
+  EXO.cleRepos = 'repos_' + e.nom.replace(/^\+\s*/, '').toLowerCase();
+  EXO.repos = lire(EXO.cleRepos) || repEnSec(e.repos);
   majRepos();
   $('#f-repos').onclick = () => finRepos > Date.now() ? arreterRepos() : lancerRepos();
   $('#f-defile').scrollTop = 0;
@@ -473,6 +480,13 @@ function bip() {
 }
 function lancerRepos() {
   try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) { } finRepos = Date.now() + (EXO?.repos || 120) * 1000; clearInterval(minuteur); minuteur = setInterval(majRepos, 250); majRepos(); }
+function ajusterRepos(d) {
+  if (!EXO) return;
+  if (finRepos > Date.now()) { finRepos = Math.max(Date.now() + 5000, finRepos + d * 1000); majRepos(); return; }
+  EXO.repos = Math.min(600, Math.max(30, (EXO.repos || 120) + d)); garder(EXO.cleRepos, EXO.repos); majRepos();
+  toast('Repos de cet exercice : ' + Math.floor(EXO.repos / 60) + ':' + String(EXO.repos % 60).padStart(2, '0') + ' (retenu)');
+}
+$$('#f-ajuste button').forEach(b => b.onclick = () => ajusterRepos(+b.dataset.d));
 function arreterRepos() { finRepos = 0; clearInterval(minuteur); majRepos(); }
 function majRepos() {
   const b = $('#f-repos'), v = $('#f-repos-v'), reste = Math.ceil((finRepos - Date.now()) / 1000);
@@ -505,10 +519,10 @@ function ouvrirBilan() {
     ${comp.length ? `<div class="carte"><h3>Comparé à la semaine dernière</h3><div class="liste">${comp.map(c => `<div class="l"><span>${esc(c.nom)}</span><span class="d ${c.cls}">${esc(c.d)}</span></div>`).join('')}</div></div>` : ''}`;
   const proch = (A?.semaine || []).find(x => x.date > S.date && x.etat !== 'repos');
   if (proch) $('#f-defile').insertAdjacentHTML('beforeend', `<p class="petit" style="text-align:center;margin:14px 0 8px">Prochaine séance : <b>${esc(nomCourt(proch.nom))}</b>, ${JOURS[deIso(proch.date).getDay()]}.</p>`);
-  $('#f-repos').classList.add('cache');
+  ['#f-repos', '#f-ajuste'].forEach(q => $(q).classList.add('cache'));
   $('#f-suivant-t').textContent = 'TERMINÉ'; $('#f-suivant-n').textContent = 'Retour à aujourd\'hui';
-  $('#f-suivant').onclick = () => { $('#f-repos').classList.remove('cache'); fermerFeuille(); aller('accueil'); };
-  $('#f-fermer').onclick = () => { $('#f-repos').classList.remove('cache'); $('#f-fermer').onclick = fermerFeuille; fermerFeuille(); };
+  $('#f-suivant').onclick = () => { ['#f-repos', '#f-ajuste'].forEach(q => $(q).classList.remove('cache')); fermerFeuille(); aller('accueil'); };
+  $('#f-fermer').onclick = () => { ['#f-repos', '#f-ajuste'].forEach(q => $(q).classList.remove('cache')); $('#f-fermer').onclick = fermerFeuille; fermerFeuille(); };
   EXO = null; ouvrirFeuille();
   if (records.length) vibrer([30, 50, 30, 50, 60]);
 }
@@ -609,10 +623,10 @@ function ouvrirDetailExo(k) {
     <p class="petit" style="margin-top:4px">${pts.length} séances depuis le ${esc(joli(pts[0][0]))}. Record de charge : <b>${fr(x.record_kg, 2)} kg</b>${x.record_e1rm ? ` · meilleure force estimée : <b>${fr(x.record_e1rm, 1)} kg</b> (le ${esc(court(x.record_date))})` : ''}.</p>
     <div class="carte"><div class="etiquette">Force estimée (charge × reps)</div><svg class="graphe" id="d-graphe" viewBox="0 0 340 170" preserveAspectRatio="none" style="height:170px;margin-top:8px"></svg><div class="bulle-graphe" id="d-bulle">Glisse le doigt pour lire une séance.</div></div>
     <div class="carte"><h3>Séance par séance</h3><table class="tableau"><tr><th>Jour</th><th>Charge</th><th>Reps</th><th>Force</th></tr>${lignes.map(p => `<tr><td>${esc(court(p[0]))} ${deIso(p[0]).getFullYear() !== new Date().getFullYear() ? deIso(p[0]).getFullYear() : ''}</td><td>${fr(p[1], 2)} kg</td><td>${p[2]}</td><td>${p[3] ? fr(p[3], 1) : '–'}</td></tr>`).join('')}</table></div>`;
-  $('#f-repos').classList.add('cache');
+  ['#f-repos', '#f-ajuste'].forEach(q => $(q).classList.add('cache'));
   $('#f-suivant-t').textContent = 'FERMER'; $('#f-suivant-n').textContent = 'Retour aux progrès';
-  $('#f-suivant').onclick = () => { $('#f-repos').classList.remove('cache'); fermerFeuille(); };
-  $('#f-fermer').onclick = () => { $('#f-repos').classList.remove('cache'); $('#f-fermer').onclick = fermerFeuille; fermerFeuille(); };
+  $('#f-suivant').onclick = () => { ['#f-repos', '#f-ajuste'].forEach(q => $(q).classList.remove('cache')); fermerFeuille(); };
+  $('#f-fermer').onclick = () => { ['#f-repos', '#f-ajuste'].forEach(q => $(q).classList.remove('cache')); $('#f-fermer').onclick = fermerFeuille; fermerFeuille(); };
   ouvrirFeuille();
   requestAnimationFrame(() => graphe($('#d-graphe'), {
     pts: pts.map(p => [jourNum(p[0]), forceDe(p)]), ligne: lisser(pts.map(p => [jourNum(p[0]), forceDe(p)])),
