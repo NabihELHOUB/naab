@@ -301,7 +301,12 @@ function dessinerSeance() {
   if (!S.trouve) { $('#seance-nom').textContent = ''; $('#fil').innerHTML = ''; $('#seance-action').innerHTML = ''; $('#seance-resume').textContent = ''; $('#liste-exos').innerHTML = '<div class="vide-etat"><span class="main-ecrite">Rien dans la V2.7 ce jour-là.</span>Le coach n\'a peut-être pas encore préparé ce mois.</div>'; return; }
   const T = travailDe(S), nf = T.filter(x => fait(x.e.rep)).length;
   $('#seance-nom').textContent = nomCourt(S.nom) || 'Séance';
-  if (/rest|repos/i.test(S.nom) || !T.length) { $('#fil').innerHTML = ''; $('#seance-action').innerHTML = ''; $('#seance-resume').textContent = ''; $('#liste-exos').innerHTML = '<div class="vide-etat"><span class="main-ecrite">Jour de repos.</span>Marche, dors, mange ta cible.</div>'; return; }
+  if (/rest|repos/i.test(S.nom) || !T.length) {
+    const semVide = A && (A.semaine || []).some(x => x.date === S.date) && A.semaine.every(x => x.etat === 'repos' && !x.total);
+    $('#fil').innerHTML = ''; $('#seance-action').innerHTML = ''; $('#seance-resume').textContent = '';
+    $('#liste-exos').innerHTML = semVide ? '<div class="vide-etat"><span class="main-ecrite">Pas encore écrite.</span>Ton coach n\'a pas encore rempli cette semaine dans la V2.7. Elle apparaîtra ici dès qu\'il l\'aura fait.</div>' : '<div class="vide-etat"><span class="main-ecrite">Jour de repos.</span>Marche, dors, mange ta cible.</div>';
+    return;
+  }
   $('#fil').innerHTML = T.map(x => `<i class="${fait(x.e.rep) ? 'fait' : ''}"></i>`).join('');
   $('#seance-resume').textContent = nf === T.length ? 'Séance complète : ' + T.length + ' exercices notés.' : nf + ' sur ' + T.length + ' exercices notés';
   const premier = T.find(x => !fait(x.e.rep));
