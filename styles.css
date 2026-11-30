@@ -339,3 +339,11 @@ h3{font-size:17px;font-weight:700;letter-spacing:-.2px}
 .jour.barre .n{font-style:italic}
 .ligne-exo.barre{box-shadow:none;background:var(--carte-2)}
 .ligne-exo.barre .nom{text-decoration:line-through;color:var(--encre-2)}
+
+/* Titres de section : l'étiquette de droite ne passe jamais sur 2 lignes */
+.section-titre h2{min-width:0}
+.section-titre>.etiquette,.section-titre>.lien{white-space:nowrap;flex:none}
+/* Mètre ruban : le jaune vif éblouit en sombre → atténué ; repères de couleur fixe, lisibles sur le jaune (≥ 3:1) */
+.ruban .marque-r{background:#B3261E;width:4px;margin-left:-2px;box-shadow:0 0 0 1.5px #fff}
+.ruban .marque-r.avant{background:#111;width:2px;margin-left:-1px;box-shadow:none}
+@media (prefers-color-scheme: dark){.ruban .bande{filter:brightness(.85) saturate(.85)}}

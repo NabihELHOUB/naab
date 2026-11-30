@@ -216,7 +216,7 @@ function dessinerMot() {
   if (!R) return;
   const c = R.coach || {}, l = [], nrj = phraseEnergie(R.energie);
   const manque = c.prevues - c.faites;
-  $('#mot-date').textContent = c.semaine ? 'semaine du ' + court(c.semaine) : '';
+  $('#mot-date').textContent = c.semaine ? 'depuis le ' + court(c.semaine) : '';
   if (c.prevues) l.push({ cls: manque <= 0 ? 'bon' : manque === 1 ? '' : 'alerte', t: `<b>${c.faites} séance${c.faites > 1 ? 's' : ''} faite${c.faites > 1 ? 's' : ''} sur ${c.prevues}</b>${manque > 0 ? '. La prochaine compte, pas celles d\'avant.' : ', semaine complète.'}` });
   (c.montees || []).slice(0, 3).forEach(m => l.push({ cls: 'bon', t: nombre(m.poids) ? `<b>${esc(m.exo)}</b> : monte à ${esc(String(m.poids).replace('.', ','))} kg à la prochaine ${esc(nomCourt(m.seance))}.` : `<b>${esc(m.exo)}</b> : objectif atteint, ajoute du lest ou passe à la variante plus dure.` }));
   (c.signaux || []).filter(s => !/neck|wrist|wrsit|poignet/i.test(s.exo)).slice(0, 2).forEach(s => l.push({ cls: 'alerte', t: `<b>${esc(s.exo)}</b> bloque : ${esc(s.raison.replace(/ : à regarder.*/, ''))}. Regarde sommeil et calories avant de toucher au poids.` }));
@@ -656,7 +656,7 @@ function dessinerTours() {
   // Référence : le bilan le plus proche de ton poids le plus bas (fin de sèche), sinon le premier
   const P = R?.poids || [], bas = P.length ? P.reduce((m, x) => x[2] < m[2] ? x : m, P[0])[0] : null;
   const ref = bas ? M.slice(0, -1).reduce((m, x) => Math.abs(ecartJours(x.date, bas)) < Math.abs(ecartJours(m.date, bas)) ? x : m, M[0]) : M[0];
-  $('#p-tours').innerHTML = `<p class="petit">Au mètre ruban, comparé au <b>${esc(court(ref.date))} ${deIso(ref.date).getFullYear()}</b> (ton poids le plus bas). Trait rouge = aujourd'hui, trait gris = alors.</p>` +
+  $('#p-tours').innerHTML = `<p class="petit">Au mètre ruban, comparé au <b>${esc(court(ref.date))} ${deIso(ref.date).getFullYear()}</b> (ton poids le plus bas). Trait rouge = aujourd'hui, trait noir = alors.</p>` +
     TOURS.filter(([k]) => der[k] != null).map(([k, nom, sens]) => {
       const hist = M.filter(m => m[k] != null).map(m => m[k]), v = der[k], r = ref[k] ?? hist[0];
       const mn = Math.floor(Math.min(...hist) - 1), mx = Math.ceil(Math.max(...hist) + 1), pos = x => (x - mn) / (mx - mn) * 100;
