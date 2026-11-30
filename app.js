@@ -39,7 +39,7 @@ const AUJ = iso(new Date());
 const nombre = v => { const n = parseFloat(String(v ?? '').replace(/\s/g, '').replace(',', '.')); return isNaN(n) ? null : n; };
 const cle = n => String(n).replace(/^\+\s*/, '').trim().toLowerCase().replace(/\s+/g, ' ');
 const famille = n => cle(n).replace(/\s*\+.*$/, '');
-const nomCourt = n => String(n || '').replace(/\s*\+\s*augmentation.*/i, '').replace(/Renfo \+ Thai/i, 'Renfo + thaï').trim();
+const nomCourt = n => String(n || '').replace(/\s*\+\s*augmentation.*/i, '').replace(/Renfo \+ Thai/i, 'Renfo + thaï').replace(/^rest$/i, 'Repos').trim();
 const moyenne = l => { const v = l.filter(x => x != null && !isNaN(x)); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
 const lire = k => { try { return JSON.parse(localStorage.getItem(CLE(k)) || 'null'); } catch (e) { return null; } };
 const garder = (k, v) => { try { localStorage.setItem(CLE(k), JSON.stringify(v)); } catch (e) { /* plein : tant pis pour le cache */ } };
@@ -102,6 +102,7 @@ let A = null, R = null, jourChoisi = AUJ;
 async function charger() {
   A = lire('accueil'); R = lire('resume');
   if (A) dessinerAccueil();
+  if (!A || A.aujourdhui !== AUJ || Date.now() - new Date(A.lu_le || 0) > 5 * 60e3) $('#maj').textContent = 'Mise à jour depuis tes fichiers…';
   const pA = appel('accueil', { date: AUJ }).then(x => { A = x; garder('accueil', x); Object.entries(x.seances || {}).forEach(([d, s]) => garder('seance_' + d, s)); dessinerAccueil(); if (ecranActuel === 'seance') rafraichirSeance(x.seances?.[jourChoisi]); })
     .catch(e => { if (e.message === 'pas branché') return montrerBienvenue(); if (!A) $('#salut').textContent = 'Pas de réseau pour l\'instant.'; bandeau(navigator.onLine ? 'Le script Google ne répond pas' : 'Hors ligne'); setTimeout(() => bandeau(''), 3500); });
   const pR = appel('resume').then(x => { R = x; garder('resume', x); dessinerAccueil(); if (ecranActuel === 'progres') dessinerProgres(); if (ecranActuel === 'nutrition') dessinerNutrition(); }).catch(() => { });
@@ -120,7 +121,14 @@ function dessinerAccueil() {
   const travail = se?.exercices?.filter(e => String(e.set).trim()) || [];
   const faites = travail.filter(e => fait(e.rep)).length;
   let salut, quoi = '', bouton = 'Commencer la séance', cible = AUJ;
-  if (!auj || auj.etat === 'vide') { salut = 'Salut Naab.'; quoi = 'Rien de prévu dans la V2.7 aujourd\'hui.'; bouton = 'Voir ma semaine'; }
+  const vide = (A.semaine || []).length && A.semaine.every(s => s.etat === 'repos' && !s.total);
+  if (A.aujourdhui && A.aujourdhui !== AUJ) { salut = 'Salut Naab.'; quoi = 'Je lis ta semaine dans la V2.7…'; bouton = 'Ouvrir la séance du jour'; }
+  else if (vide) {
+    salut = 'Semaine <span class="surligne">pas encore écrite</span>.';
+    quoi = 'Ton coach n\'a pas encore rempli la semaine du ' + court(A.semaine[0].date) + ' dans la V2.7. En attendant : marche, dors, mange ta cible.';
+    bouton = 'Voir mes progrès'; cible = null;
+  }
+  else if (!auj || auj.etat === 'vide') { salut = 'Salut Naab.'; quoi = 'Rien de prévu dans la V2.7 aujourd\'hui.'; bouton = 'Voir ma semaine'; }
   else if (auj.etat === 'repos') {
     salut = 'Aujourd\'hui, <span class="surligne">repos</span>.';
     const proch = (A.semaine || []).find(s => s.date > AUJ && s.etat !== 'repos');
@@ -137,12 +145,13 @@ function dessinerAccueil() {
   }
   $('#salut').innerHTML = salut; $('#quoi').innerHTML = quoi;
   $('#b-seance-jour').textContent = bouton;
-  $('#b-seance-jour').onclick = () => { jourChoisi = cible; aller('seance'); };
+  $('#b-seance-jour').onclick = () => { if (!cible) return aller('progres'); jourChoisi = cible; aller('seance'); };
   dessinerSemaine(); dessinerTuiles(); dessinerMot(); dessinerRegularite();
   const lu = A.lu_le ? new Date(A.lu_le) : null;
   $('#maj').textContent = (lu ? 'Mis à jour à ' + lu.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '') + (R?.genere_le ? ' · historique recalculé à ' + new Date(R.genere_le).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '') + (DEMO ? ' · données d\'exemple' : '');
 }
 function dessinerSemaine() {
+  if (A.aujourdhui && A.aujourdhui !== AUJ) { $('#semaine').innerHTML = '<div class="squelette" style="height:64px;flex:1"></div>'; return; }
   $('#semaine').innerHTML = (A.semaine || []).map((s, i) => {
     const sym = { fait: '✓', repos: '–', aujourdhui: '•', partiel: '½', manque: '!', avenir: '', vide: '' }[s.etat] || '';
     const lib = s.etat === 'repos' ? 'Repos' : nomCourt(s.nom).replace(/Full Body/i, 'FB');
