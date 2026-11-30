@@ -74,6 +74,8 @@ const DEMO_API = (function () {
   courbe('rdl', 'RDL', 90, 5, 8, 10); courbe('front squat', 'Front Squat', 65, 2.5, 7, 9); courbe('ad press', 'Ad Press', 47.5, 1.25, 8, 10);
   courbe('rowing barre', 'Rowing barre', 70, 2.5, 9, 11); courbe('hip thrust', 'Hip Thrust', 110, 5, 9, 11);
 
+  // Tempo Bench bloqué : 5 dernières séances à la même charge et aux mêmes reps (cohérent avec le signal)
+  { const t = exercices['tempo bench']; t.points.slice(-5).forEach(p => { p[1] = 67.5; p[2] = 8; p[3] = Math.round(67.5 * (1 + 8 / 30) * 10) / 10; }); }
   const objectifs = {
     'squat|full body 1': { action: 'monter', poids: 85, poids_txt: '85', reps_vise: null, seuil: 9, raison: '9 reps propres sur les 3 séries : on monte.' },
     'tempo bench|full body 1': { action: 'signaler', poids: 67.5, poids_txt: '67,5', reps_vise: 9, seuil: 9, raison: 'même charge depuis 4 séances sans progrès' },
@@ -89,7 +91,7 @@ const DEMO_API = (function () {
     genere_le: new Date(Date.now() - 50 * 60e3).toISOString(), phase: 'prise', poids, nutrition, cible_kcal: 2450,
     energie: { decision: 'manger_la_cible', kcal_moy: kMoy, cible_kcal: 2450, nouvelle_cible: 2450, pct_par_mois: 0.12, raison: 'sous la cible', pesees: 24, du: jour(-27), au: AUJ, depense: kMoy + 40 },
     seances, semaines: Object.values(semaines), exercices, objectifs,
-    coach: { semaine: lundi(0), faites: 4, prevues: 5, signaux: [{ exo: 'Tempo Bench', seance: 'Full Body 1', raison: 'même charge depuis 4 séances sans progrès : à regarder' }], montees: [{ exo: 'Squat', seance: 'Full Body 1', poids: '85' }, { exo: 'Traction Pronation', seance: 'Full Body 1', poids: 'PDC' }] },
+    coach: { semaine: lundi(0), faites: semaine.filter(x => x.etat === 'fait').length, prevues: semaine.filter(x => x.etat !== 'repos').length, signaux: [{ exo: 'Tempo Bench', seance: 'Full Body 1', raison: 'même charge depuis 4 séances sans progrès : à regarder' }], montees: [{ exo: 'Squat', seance: 'Full Body 1', poids: '85' }] },
     mensurations, photos: []
   };
   const accueil = () => ({

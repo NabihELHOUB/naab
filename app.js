@@ -275,7 +275,7 @@ function objectif(e, nomSeance) {
   const o = R?.objectifs?.[cle(e.nom) + '|' + famille(nomSeance)];
   const av = e.avant ? lireSeries(e.avant.rep, e.avant.poids, e.set).filter(x => fait(x.rep)) : [];
   const avMax = av.length ? Math.max(...av.map(x => repsDe(x.rep))) : null;
-  if (o && o.action === 'monter') return { action: 'monter', poids: o.poids, poidsTxt: o.poids_txt || fr(o.poids, 2), reps: null, court: fr(o.poids, 2) + ' kg', grand: 'Monte à ' + (o.poids_txt || fr(o.poids, 2)) + ' kg', note: (o.seuil ? 'Tu as fait ' + o.seuil + ' reps propres sur toutes les séries : le poids monte, comme le fait ton coach.' : o.raison) };
+  if (o && o.action === 'monter') return { action: 'monter', poids: o.poids, poidsTxt: o.poids_txt || fr(o.poids, 2), reps: null, court: fr(o.poids, 2) + ' kg', grand: 'Monte à ' + (o.poids_txt || fr(o.poids, 2)) + ' kg', note: (o.seuil ? 'Tu as fait ' + o.seuil + ' reps propres sur toutes les séries : le poids monte (règle tirée de ton historique avec ton coach).' : o.raison) };
   if (o && o.reps_vise) return { action: o.action, poids: o.poids, reps: o.reps_vise, court: o.reps_vise + ' reps', grand: 'Bats ça : ' + o.reps_vise + ' reps', note: o.action === 'signaler' ? 'Bloqué depuis 4 séances à ce poids. Vise une rep de plus. Si ça ne passe toujours pas : retire 10 % et remonte en 2 à 3 semaines, ou demande une variante à ton coach. Regarde aussi sommeil et calories.' : 'Le poids montera à ' + fr(o.seuil, 1) + ' reps propres sur toutes les séries.' };
   if (avMax) return { action: 'garder', poids: nombre(e.avant.poids), reps: avMax + 1, court: (avMax + 1) + ' reps', grand: 'Bats ça : ' + (avMax + 1) + ' reps', note: 'Une rep de plus que la semaine dernière.' };
   return null;
@@ -417,7 +417,12 @@ function dessinerSeriesExo(cibleReps, o) {
     l.querySelector('.valider').onclick = () => {
       if (x.ok) { x.ok = false; x.rep = '?'; EXO.modifie = true; dessinerSeriesExo(cibleReps, o); return; }
       const inp = l.querySelector('.in-rep'), kgInp = l.querySelector('.in-kg');
-      const r = inp.value.trim() || inp.placeholder; if (!r || !/\d/.test(r)) { inp.focus(); toast('Note le nombre de reps'); return; }
+      if (!inp.value.trim()) {
+        if (!inp.placeholder) { inp.focus(); toast('Note le nombre de reps'); return; }
+        inp.value = inp.placeholder; x.rep = inp.placeholder; EXO.modifie = true; l.classList.add('pre');
+        toast('Tu as fait ' + inp.placeholder + ' reps ? Touche ✓ encore pour valider, ou corrige.'); return;
+      }
+      const r = inp.value.trim();
       x.rep = r.replace(/\s/g, ''); x.poids = (kgInp.value.trim() || x.poids).replace('.', ','); x.ok = true; EXO.modifie = true;
       const av = avant[k] && fait(avant[k].rep) ? avant[k] : null;
       const record = av && ((nombre(x.poids) || 0) > (nombre(av.poids) || 0) || ((nombre(x.poids) || 0) === (nombre(av.poids) || 0) && repsDe(x.rep) > repsDe(av.rep)));
@@ -454,11 +459,19 @@ async function sauverExo(i, silencieux) {
   }
   if (!silencieux) dessinerAccueil();
 }
-function lancerRepos() { finRepos = Date.now() + (EXO?.repos || 120) * 1000; clearInterval(minuteur); minuteur = setInterval(majRepos, 250); majRepos(); }
+let audio = null;
+function bip() {
+  try {
+    if (!audio) return;
+    [0, 0.25].forEach(t => { const o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = 880; g.gain.setValueAtTime(0.0001, audio.currentTime + t); g.gain.exponentialRampToValueAtTime(0.4, audio.currentTime + t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + t + 0.18); o.connect(g).connect(audio.destination); o.start(audio.currentTime + t); o.stop(audio.currentTime + t + 0.2); });
+  } catch (e) { }
+}
+function lancerRepos() {
+  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) { } finRepos = Date.now() + (EXO?.repos || 120) * 1000; clearInterval(minuteur); minuteur = setInterval(majRepos, 250); majRepos(); }
 function arreterRepos() { finRepos = 0; clearInterval(minuteur); majRepos(); }
 function majRepos() {
   const b = $('#f-repos'), v = $('#f-repos-v'), reste = Math.ceil((finRepos - Date.now()) / 1000);
-  if (finRepos && reste <= 0) { arreterRepos(); vibrer([200, 100, 200]); toast('Repos fini : série suivante'); return; }
+  if (finRepos && reste <= 0) { arreterRepos(); vibrer([200, 100, 200]); bip(); toast('Repos fini : série suivante'); return; }
   if (finRepos) { b.classList.add('actif'); b.querySelector('span').textContent = 'repos · stop'; v.textContent = Math.floor(reste / 60) + ':' + String(reste % 60).padStart(2, '0'); }
   else { b.classList.remove('actif'); b.querySelector('span').textContent = 'repos'; const s = EXO?.repos || 120; v.textContent = Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0'); }
 }
@@ -573,11 +586,12 @@ function dessinerForce() {
     const recent = Math.max(...pts.slice(-3).map(forceDe));
     const ancien = pts.filter(p => p[0] <= il3); const base = ancien.length ? Math.max(...ancien.slice(-3).map(forceDe)) : null;
     const pct = base ? (recent / base - 1) * 100 : null;
+    const bloque = Object.entries(R.objectifs || {}).some(([k, o]) => k.split('|')[0] === x.k && o.action === 'signaler');
     const an = pts.filter(p => p[0] >= decaler(AUJ, -365));
     const ys = an.map(forceDe), mn = Math.min(...ys), mx = Math.max(...ys);
     const sp = an.map((p, j) => `${(j / Math.max(1, an.length - 1) * 100).toFixed(1)},${(30 - (forceDe(p) - mn) / ((mx - mn) || 1) * 26).toFixed(1)}`).join(' ');
     return `<button class="force" data-k="${esc(x.k)}"><span class="n">${esc(x.nom)}</span><span class="v">${fr(der[1], 2)}<small> kg × ${der[2]}</small></span>
-      <span class="d ${pct == null ? 'neutre' : pct > 1 ? 'bon' : pct < -1 ? 'mauvais' : 'neutre'}">${pct == null ? x.n + ' séances' : (pct >= 0 ? '+' : '−') + fr(Math.abs(pct), 0) + ' % de force en 3 mois'}</span>
+      <span class="d ${bloque ? 'mauvais' : pct == null ? 'neutre' : pct > 1 ? 'bon' : pct < -1 ? 'mauvais' : 'neutre'}">${bloque ? 'stable depuis 4 séances' : pct == null ? x.n + ' séances' : (pct >= 0 ? '+' : '−') + fr(Math.abs(pct), 0) + ' % de force en 3 mois'}</span>
       <svg viewBox="0 0 100 32" preserveAspectRatio="none"><polyline fill="none" stroke="var(--encre)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" points="${sp}"/></svg></button>`;
   }).join('') || '<p class="petit">Pas encore assez de séances notées.</p>';
   $$('#p-force .force').forEach(b => b.onclick = () => ouvrirDetailExo(b.dataset.k));
@@ -666,19 +680,19 @@ function dessinerNutrition() {
   const e = R?.energie, nrj = phraseEnergie(e);
   if (nrj) {
     $('#n-decision').innerHTML = `<div class="etiquette">Décision de la semaine</div><div class="quoi"><span class="surligne">${esc(nrj.titre)}</span></div><p class="pourquoi">${esc(nrj.txt)}</p>
-      <p class="petit" style="margin-top:8px">Calculé sur tes ${e.pesees} pesées et tes calories du ${esc(court(e.du))} au ${esc(court(e.au))}, comme le fait ton coach : moyenne, pas de panique sur un jour.</p>`;
+      <p class="petit" style="margin-top:8px">Calculé sur tes ${e.pesees} pesées et tes calories du ${esc(court(e.du))} au ${esc(court(e.au))} : on regarde la moyenne, pas un jour isolé. C'est un calcul de l'appli, ton coach nutrition garde le dernier mot.</p>`;
     $('#n-sous').textContent = 'Du ' + court(e.du) + ' au ' + court(e.au);
     const pk = (pesees().slice(-1)[0] || [0, 70])[1], kgMois = e.pct_par_mois != null ? e.pct_par_mois * pk / 100 : null;
     $('#n-duo').innerHTML = `<div><span>Ton corps brûle environ</span><b>${ent(e.depense)}<small> kcal/j</small></b><span>calculé avec ce que tu manges et l'évolution de ton poids</span></div>
-      <div><span>Ton poids bouge de</span><b>${kgMois != null ? signe(kgMois, 1) : '–'}<small> kg/mois</small></b><span>visé en prise de muscle : ${signe(0.005 * pk, 1)} kg/mois</span></div>`;
+      <div><span>Ton poids bouge de (4 sem.)</span><b>${kgMois != null ? signe(kgMois, 1) : '–'}<small> kg/mois</small></b><span>visé en prise de muscle : ${signe(0.005 * pk, 1)} kg/mois</span></div>`;
   }
-  const j = joursNutri().filter(x => ecartJours(x.date, AUJ) < 28 && x.date <= AUJ), cible = R?.cible_kcal || 2450;
+  const j = joursNutri().filter(x => e?.du ? x.date >= e.du && x.date <= e.au : ecartJours(x.date, AUJ) < 28 && x.date <= AUJ), cible = R?.cible_kcal || 2450;
   $('#n-kcal-cible').textContent = 'cible ' + ent(cible) + ' kcal';
   const kc = j.filter(x => x.kcal);
   if (kc.length) graphe($('#n-kcal'), { barres: kc.map(x => [jourNum(x.date), x.kcal, x.kcal < cible - 100 ? 'sous' : '']), cible, min: Math.min(1500, ...kc.map(x => x.kcal)) - 100, format: v => ent(v),
     etiquettes: [[jourNum(kc[0].date), court(kc[0].date)], [jourNum(kc[kc.length - 1].date), court(kc[kc.length - 1].date)]],
     bulle: p => { const x = kc.find(y => jourNum(y.date) === p[0]); $('#n-kcal-bulle').innerHTML = `${esc(joli(x.date))} : <b>${ent(x.kcal)} kcal</b> (${x.kcal >= cible ? '+' : '−'}${ent(Math.abs(x.kcal - cible))} vs cible)`; } });
-  $('#n-kcal-bulle').innerHTML = kc.length ? `Moyenne sur ${kc.length} jours : <b>${ent(moyenne(kc.map(x => x.kcal)))} kcal</b>. Les barres grises sont sous la cible.` : 'Pas de calories notées.';
+  $('#n-kcal-bulle').innerHTML = kc.length ? `Moyenne du ${esc(court(kc[0].date))} au ${esc(court(kc[kc.length - 1].date))} : <b>${ent(e?.kcal_moy ?? moyenne(kc.map(x => x.kcal)))} kcal</b> par jour. Les barres grises sont sous la cible.` : 'Pas de calories notées.';
   const ps = j.filter(x => x.pas);
   if (ps.length) graphe($('#n-pas'), { barres: ps.map(x => [jourNum(x.date), x.pas, x.pas < 15000 ? 'sous' : '']), cible: 15000, min: 0, format: v => fr(v / 1000, 0) + 'k',
     etiquettes: [[jourNum(ps[0].date), court(ps[0].date)], [jourNum(ps[ps.length - 1].date), court(ps[ps.length - 1].date)]],
