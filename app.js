@@ -17,7 +17,7 @@ function urlScriptValide(u) {
 })();
 const PARAMS = new URLSearchParams(location.search);
 let DEMO = PARAMS.has('demo') || sessionStorage.getItem('naab_demo') === '1';
-const VERSION = '2.5 · 02/12/2026';
+const VERSION = '2.5 · 01/12/2026';
 const reglages = () => ({ url: localStorage.getItem('naab_url') || '', jeton: localStorage.getItem('naab_jeton') || '' });
 const branche = () => DEMO || !!(reglages().url && reglages().jeton);
 const CLE = k => (DEMO ? 'demo_' : 'naab_') + k;
