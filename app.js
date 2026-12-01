@@ -17,7 +17,7 @@ function urlScriptValide(u) {
 })();
 const PARAMS = new URLSearchParams(location.search);
 let DEMO = PARAMS.has('demo') || sessionStorage.getItem('naab_demo') === '1';
-const VERSION = '2.4 · 01/12/2026';
+const VERSION = '2.5 · 02/12/2026';
 const reglages = () => ({ url: localStorage.getItem('naab_url') || '', jeton: localStorage.getItem('naab_jeton') || '' });
 const branche = () => DEMO || !!(reglages().url && reglages().jeton);
 const CLE = k => (DEMO ? 'demo_' : 'naab_') + k;
@@ -230,7 +230,7 @@ function dessinerAccueil() {
   $('#salut').innerHTML = salut; $('#quoi').innerHTML = quoi;
   $('#b-seance-jour').textContent = bouton;
   $('#b-seance-jour').onclick = () => { if (!cible) return aller('progres'); jourChoisi = cible; aller('seance'); };
-  dessinerSemaine(); dessinerTuiles(); dessinerRappelBilan(); dessinerMot(); dessinerRegularite();
+  dessinerSemaine(); dessinerTuiles(); dessinerRappelBilan(); dessinerMot(); dessinerRegularite(); dessinerCarteLucas();
   const lu = A.lu_le ? new Date(A.lu_le) : null;
   $('#maj').textContent = (lu ? 'Mis à jour à ' + lu.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '') + (DEMO ? ' · mode exemple' : '');
 }
@@ -442,7 +442,7 @@ async function chargerSeance(date) {
   afficherSync(); MODIFIE = false;
   const g = lire('seance_' + date);
   if (g) { SEANCE = g; dessinerSeance(); }
-  else { SEANCE = null; $('#seance-nom').textContent = ''; $('#fil').innerHTML = ''; $('#seance-resume').textContent = ''; $('#seance-carburant')?.classList.add('cache'); $('#seance-action').innerHTML = ''; $('#liste-exos').innerHTML = '<div class="squelette" style="height:66px"></div><div class="squelette" style="height:66px"></div><div class="squelette" style="height:66px"></div>'; }
+  else { SEANCE = null; dessinerExtrasSeance(null); $('#seance-nom').textContent = ''; $('#fil').innerHTML = ''; $('#seance-resume').textContent = ''; $('#seance-carburant')?.classList.add('cache'); $('#seance-action').innerHTML = ''; $('#liste-exos').innerHTML = '<div class="squelette" style="height:66px"></div><div class="squelette" style="height:66px"></div><div class="squelette" style="height:66px"></div>'; }
   try {
     const frais = await appel('seance', { date });
     garder('seance_' + date, frais);
@@ -455,6 +455,7 @@ const tousTravailDe = S => S.exercices.map((e, i) => ({ e, i })).filter(x => Str
 const travailDe = S => tousTravailDe(S).filter(x => !x.e.barre);
 function dessinerSeance() {
   const S = SEANCE;
+  dessinerExtrasSeance(S);
   const carbEl = $('#seance-carburant');
   if (carbEl) { carbEl.classList.add('cache'); carbEl.innerHTML = ''; }
   if (!S.trouve) { $('#seance-nom').textContent = ''; $('#fil').innerHTML = ''; $('#seance-action').innerHTML = ''; $('#seance-resume').textContent = ''; $('#liste-exos').innerHTML = '<div class="vide-etat"><span class="main-ecrite">Rien dans la V2.7 ce jour-là.</span>Le coach n\'a peut-être pas encore préparé ce mois.</div>'; return; }
@@ -488,6 +489,7 @@ function dessinerSeance() {
   }
   let num = 0;
   $('#liste-exos').innerHTML = S.exercices.map((e, i) => {
+    if (e.boxe) return '';
     if (!String(e.set).trim()) return `<div class="ligne-exo echauf"><div class="nom">${esc(e.nom)}</div></div>`;
     num++;
     const sousLigne = `${esc(e.set)}${e.poids ? ' × ' + esc(e.poids) + (/^\d/.test(String(e.poids).trim()) ? ' kg' : '') : ' série' + (String(e.set).trim() === '1' ? '' : 's')}`;
@@ -825,7 +827,7 @@ $$('#pp-periode button').forEach(b => b.onclick = () => { periode = +b.dataset.j
 function dessinerProgres() {
   if (!R) { $('#p-force').innerHTML = '<div class="squelette" style="height:112px"></div><div class="squelette" style="height:112px"></div>'; return; }
   const p = R.poids || []; if (p.length) $('#progres-sous').textContent = 'Depuis ' + MOIS[deIso(p[0][0]).getMonth()] + ' ' + deIso(p[0][0]).getFullYear();
-  dessinerPoids(); dessinerForce(); dessinerBilanPhysique(); dessinerTours(); dessinerPhotos(); dessinerRegulProgres();
+  dessinerPoids(); dessinerBlocages(); dessinerForce(); dessinerBilanPhysique(); dessinerTours(); dessinerPhotos(); dessinerRegulProgres();
 }
 
 function bilanPhysique() {
@@ -1428,8 +1430,9 @@ function dessinerFeuilleNouveauBilan() {
   const seuils = bilanPhysique()?.seuils_bruit || { taille: 0.8, hanches: 0.8, epaules: 1.0, poitrine: 1.0, bras: 0.5, avant_bras: 0.5, cuisses: 1.0, mollets: 0.5, cou: 0.5 };
 
   const enteteOnglets = `<div class="segments" id="nb-tabs" style="margin-top:4px">
-    <button type="button" data-t="mens" class="${nbOnglet === 'mens' ? 'actif' : ''}">Mensurations (9)</button>
-    <button type="button" data-t="photos" class="${nbOnglet === 'photos' ? 'actif' : ''}">Photos (Face·Dos·Profil)</button>
+    <button type="button" data-t="mens" class="${nbOnglet === 'mens' ? 'actif' : ''}">Mesures</button>
+    <button type="button" data-t="photos" class="${nbOnglet === 'photos' ? 'actif' : ''}">Photos (3)</button>
+    <button type="button" data-t="denis" class="${nbOnglet === 'denis' ? 'actif' : ''}">Denis (10)</button>
   </div>`;
 
   if (nbOnglet === 'mens') {
@@ -1480,17 +1483,25 @@ function dessinerFeuilleNouveauBilan() {
     return;
   }
 
-  // Onglet Photos (Face · Dos · Profil) avec caméra fantôme + minuteur 5s/10s ou import galerie
-  const aPhoto = v => !!(R?.photos_meta?.[`bilan-${nbDate}-${v}.jpg`] || (R?.photos || []).includes(nbDate) && IMG_MEM.has((DEMO ? 'd:' : 'r:') + `bilan-${nbDate}-${v}.jpg`));
+  // Onglet Photos (Face · Dos · Profil) ou Pack Denis (10 poses) avec caméra fantôme + minuteur 5s/10s ou import galerie
+  const aPhoto = v => !!(R?.photos_meta?.[`bilan-${nbDate}-${v}.jpg`] || (R?.photos || []).includes(nbDate) && IMG_MEM.has((DEMO ? 'd:' : 'r:') + `bilan-${nbDate}-${v}.jpg`) || posesFaites(nbDate).includes(v));
+  const denis = nbOnglet === 'denis';
+  if (denis && !POSES_DENIS.some(p => p[0] === nbVue)) nbVue = (POSES_DENIS.find(p => !aPhoto(p[0])) || POSES_DENIS[0])[0];
+  if (!denis && !/^(face|dos|profil)$/.test(nbVue)) nbVue = 'face';
+  const nFaites = POSES_DENIS.filter(p => aPhoto(p[0])).length, poseCh = POSES_DENIS.find(p => p[0] === nbVue);
   $('#f-defile').innerHTML = `${enteteOnglets}
     <div class="nb-champ pleine" style="margin-top:10px">
       <label for="nbp-date"><span>Date des photos</span><small>Google Drive · Naab</small></label>
       <input type="date" id="nbp-date" max="${esc(AUJ)}" value="${esc(nbDate)}" style="font-size:16px;padding:0 10px;margin-top:5px">
     </div>
-    <div class="ph-etat-trois" id="nbp-vues">
+    ${denis ? `<p class="petit" style="margin-top:10px"><b>${nFaites}/10 poses</b> du bilan mensuel de Denis, dans l'ordre de son formulaire. Relâché face, dos et droite servent aussi de photos Face, Dos et Profil.</p>
+    <div class="ph-grille-poses" id="nbp-vues">
+      ${POSES_DENIS.map(([v, lib], k) => `<button type="button" class="ph-slot ${nbVue === v ? 'actif' : ''} ${aPhoto(v) ? 'ok' : ''}" data-v="${v}"><span>${k + 1}. ${esc(lib)}</span><i>${aPhoto(v) ? '✓ enregistrée' : 'à prendre'}</i></button>`).join('')}
+    </div>
+    <p class="pose-aide"><b>${esc(poseCh[1])}</b> · ${esc(poseCh[2])} Même lumière, même distance, à jeun.</p>` : `<div class="ph-etat-trois" id="nbp-vues">
       ${[['face', 'Face'], ['dos', 'Dos'], ['profil', 'Profil']].map(([v, lib]) => `<button type="button" class="ph-slot ${nbVue === v ? 'actif' : ''} ${aPhoto(v) ? 'ok' : ''}" data-v="${v}">${lib}<i>${aPhoto(v) ? '✓ enregistrée' : 'à prendre'}</i></button>`).join('')}
     </div>
-    <p class="petit" style="margin-top:10px">En slip, à jeun à froid, bras relâchés. Le <b>calque fantôme</b> de ton dernier bilan t'aide à te placer sans être un robot, puis l'IA recale tes épaules et tes hanches.</p>
+    <p class="petit" style="margin-top:10px">En slip, à jeun à froid, bras relâchés. Le <b>calque fantôme</b> de ton dernier bilan t'aide à te placer sans être un robot, puis l'IA recale tes épaules et tes hanches.</p>`}
     <div class="rangee" style="margin-top:10px">
       <button type="button" class="btn second mini" id="nbp-cam">Caméra + fantôme</button>
       <label class="btn second mini" style="cursor:pointer;margin:0" for="nbp-file">Choisir une photo</label>
@@ -1544,10 +1555,13 @@ async function ouvrirCameraFantome() {
   arreterCameraBilan();
   const monSession = camSeq;
   const zone = $('#nbp-zone'); if (!zone) return;
-  const dates = (R?.photos || []).filter(d => d < nbDate);
-  const derD = dates.length ? dates[dates.length - 1] : (R?.photos || []).slice(-1)[0];
-  const urlFantome = derD ? await photoUrl(`bilan-${derD}-${nbVue}.jpg`) : null;
-  if (monSession !== camSeq || !feuilleOuverte || nbOnglet !== 'photos' || !$('#nbp-zone')) return;
+  const estPose = !/^(face|dos|profil)$/.test(nbVue);
+  const datesPose = estPose ? Object.keys(R?.poses || {}).filter(d => d < nbDate && R.poses[d].includes(nbVue)).sort() : [];
+  const vueF = estPose && !datesPose.length ? POSE_VERS_VUE[nbVue] : nbVue;
+  const dates = estPose && datesPose.length ? datesPose : (R?.photos || []).filter(d => d < nbDate);
+  const derD = dates.length ? dates[dates.length - 1] : (estPose ? null : (R?.photos || []).slice(-1)[0]);
+  const urlFantome = derD && vueF ? await photoUrl(`bilan-${derD}-${vueF}.jpg`) : null;
+  if (monSession !== camSeq || !feuilleOuverte || !ongletPhoto() || !$('#nbp-zone')) return;
 
   zone.innerHTML = `<div class="cam-cadre">
       <video id="cam-vid" playsinline muted class="${cameraAvant ? 'miroir' : ''}"></video>
@@ -1571,7 +1585,7 @@ async function ouvrirCameraFantome() {
 
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: cameraAvant ? 'user' : 'environment', width: { ideal: 1080 }, height: { ideal: 1800 } }, audio: false });
-    if (monSession !== camSeq || !feuilleOuverte || nbOnglet !== 'photos' || !$('#cam-vid')) {
+    if (monSession !== camSeq || !feuilleOuverte || !ongletPhoto() || !$('#cam-vid')) {
       stream.getTracks().forEach(t => t.stop());
       return;
     }
@@ -1722,17 +1736,17 @@ async function preparerApercuPhotoBilan(cv) {
   const zone = $('#nbp-zone'); if (!zone) return;
   zone.innerHTML = `<div class="cam-cadre"><div class="ph-vide" style="color:#fff">Détection du squelette &amp; recalage IA…</div></div>`;
   const dataUrl = cv.toDataURL('image/jpeg', 0.84);
-  const meta = await analyserPhotoLocale(cv, vueCapt);
-  if (monSession !== camSeq || !feuilleOuverte || nbOnglet !== 'photos' || !$('#nbp-zone')) return;
+  const meta = await analyserPhotoLocale(cv, vueAnalyse(vueCapt));
+  if (monSession !== camSeq || !feuilleOuverte || !ongletPhoto() || !$('#nbp-zone')) return;
   const im = await new Promise(res => { const i = new Image(); i.onload = () => res(i); i.src = dataUrl; });
-  if (monSession !== camSeq || !feuilleOuverte || nbOnglet !== 'photos' || !$('#nbp-zone')) return;
+  if (monSession !== camSeq || !feuilleOuverte || !ongletPhoto() || !$('#nbp-zone')) return;
   const cvRecale = rendrePhotoAlignee(im, meta, { recaler: true, guides: true });
   nbCapture = { date: dateCapt, vue: vueCapt, dataUrl, base64: dataUrl.split(',')[1], meta };
 
-  zone.innerHTML = `<div class="cam-cadre" id="nbp-apercu-cadre"><span class="ph-date-badge g">${esc(vueCapt.toUpperCase())} · Recalé IA</span></div>
+  zone.innerHTML = `<div class="cam-cadre" id="nbp-apercu-cadre"><span class="ph-date-badge g">${esc(libVue(vueCapt).toUpperCase())} · Recalé IA</span></div>
     <p class="petit" style="text-align:center;margin-top:8px">${meta.detecte_ia ? '✓ Épaules &amp; hanches détectées localement (aucun envoi tiers)' : '✓ Cadrage &amp; luminosité calibrés'}</p>`;
   $('#nbp-apercu-cadre').prepend(cvRecale);
-  configurerPiedFeuille('action', { texte: `Enregistrer « ${vueCapt} » sur Google Drive`, action: envoyerPhotoBilan });
+  configurerPiedFeuille('action', { texte: `Enregistrer « ${libVue(vueCapt)} » sur Google Drive`, action: envoyerPhotoBilan });
 }
 
 async function envoyerPhotoBilan() {
@@ -1752,22 +1766,27 @@ async function envoyerPhotoBilan() {
       DEMO_URLS.delete(nom);
     }
     IMG_MEM.delete((DEMO ? 'd:' : 'r:') + nom);
+    const alias = POSE_VERS_VUE[vue];
+    if (alias) IMG_MEM.delete((DEMO ? 'd:' : 'r:') + `bilan-${date}-${alias}.jpg`), DEMO_URLS.delete(`bilan-${date}-${alias}.jpg`);
     if (R) {
       R.photos = rep.photos || [...new Set([...(R.photos || []), date])].sort();
       R.photos_meta = R.photos_meta || {};
       R.photos_meta[nom] = meta;
+      if (alias) R.photos_meta[`bilan-${date}-${alias}.jpg`] = meta;
+      if (rep.poses) R.poses = rep.poses;
+      else if (!/^(face|dos|profil)$/.test(vue)) { R.poses = R.poses || {}; R.poses[date] = [...new Set([...(R.poses[date] || []), vue])]; }
       garder('resume', R);
     }
-    phApres = date; vueP = vue;
+    phApres = date; vueP = alias || (/^(face|dos|profil)$/.test(vue) ? vue : vueP);
     if (ecranActuel === 'progres') dessinerPhotos();
-    toast(`Photo « ${vue} » enregistrée sur ton Drive ✓`);
-    const ordre = ['face', 'dos', 'profil'];
-    nbVue = ordre[(ordre.indexOf(vue) + 1) % 3];
+    toast(`Photo « ${libVue(vue)} » enregistrée sur ton Drive ✓`);
+    const ordre = nbOnglet === 'denis' ? POSES_DENIS.map(p => p[0]) : ['face', 'dos', 'profil'];
+    nbVue = ordre[(ordre.indexOf(vue) + 1) % ordre.length];
     nbCapture = null;
     dessinerFeuilleNouveauBilan();
   } catch (err) {
     toast('Erreur photo : ' + err.message);
-    if (btn) { btn.disabled = false; btn.textContent = `Enregistrer « ${vue} » sur Google Drive`; }
+    if (btn) { btn.disabled = false; btn.textContent = `Enregistrer « ${libVue(vue)} » sur Google Drive`; }
   }
 }
 
@@ -1777,7 +1796,8 @@ function dessinerRegulProgres() {
   const n = semainesCompletes().filter(x => !x.encours && x.complete && x.w.slice(0, 4) === AUJ.slice(0, 4)).length;
   $('#p-regul').innerHTML = `<div class="duo" style="margin-top:0"><div style="box-shadow:none;background:var(--carte-2)"><span>séances en ${AUJ.slice(0, 4)}</span><b>${an}</b></div><div style="box-shadow:none;background:var(--carte-2)"><span>semaines complètes</span><b>${n}</b></div></div>
     <div class="calendrier" aria-label="26 dernières semaines">${l.map(x => { const r = x.tot ? x.fait / x.tot : 0; return `<i class="${r >= 1 ? 'n3' : r >= .66 ? 'n2' : r > 0 ? 'n1' : ''}" title="semaine du ${court(x.w)} : ${x.fait}/${x.tot}"></i>`; }).join('')}</div>
-    <p class="petit" style="margin-top:8px">1 case = 1 semaine · plus foncé = plus complet.</p>`;
+    <p class="petit" style="margin-top:8px">1 case = 1 semaine · plus foncé = plus complet.</p>
+    ${texteCharge() ? `<p class="charge-ligne">${texteCharge()}</p>` : ''}`;
 }
 
 // =====================================================================================
@@ -2427,6 +2447,268 @@ $('#r-scanner').onclick = () => scanner('#r-msg', $('#e-reglages .reglage'));
 $('#scan-fermer').onclick = arreterScan;
 $('#b-demo').onclick = () => { sessionStorage.setItem('naab_demo', '1'); location.replace(location.pathname + '?demo'); };
 function montrerBienvenue() { $$('.ecran').forEach(e => e.classList.toggle('actif', e.id === 'e-bienvenue')); $('#onglets').classList.add('cache'); ecranActuel = 'bienvenue'; }
+
+// =====================================================================================
+// v2.5 : NUIT EN 1 TAP, BOXE THAÏ, CE QUE LUCAS A CHANGÉ, FIN DE SEMAINE POUR LUCAS, CE QUI BLOQUE
+// =====================================================================================
+const NUITS = [['5h30', '< 6 h'], ['7h', '7 h'], ['8h', '8 h +']];
+const nuitDe = h => h == null ? '' : h < 6.5 ? '5h30' : h < 7.75 ? '7h' : '8h';
+function dessinerExtrasSeance(S) {
+  const nuit = $('#seance-nuit'), lucas = $('#seance-lucas'), boxe = $('#seance-boxe');
+  if (!nuit) return;
+  if (!S || !S.trouve) { nuit.innerHTML = ''; lucas.innerHTML = ''; boxe.innerHTML = ''; return; }
+  // Nuit (cellule « Sommeil : » du bas du jour dans la V2.7)
+  if (S.bas && S.date <= AUJ) {
+    const choix = nuitDe(S.bas.heures);
+    const repos = /rest|repos/i.test(S.nom || '') || !travailDe(S).length;
+    nuit.innerHTML = `<div class="nuit-rangee">
+        <span class="nuit-lib">Ta nuit${S.date === AUJ ? '' : ' (' + esc(court(S.date)) + ')'}</span>
+        <div class="segments compact" role="group" aria-label="Durée de ta nuit">${NUITS.map(([v, l]) => `<button type="button" data-h="${v}" class="${choix === v ? 'actif' : ''}" aria-pressed="${choix === v}">${l}</button>`).join('')}</div>
+      </div>
+      ${choix === '5h30' && !repos ? '<p class="nuit-conseil">Nuit courte : allège ou décale le plus lourd aujourd\'hui. <span class="regle">E1 · Solide</span></p>' : ''}`;
+    $$('#seance-nuit button[data-h]').forEach(b => b.onclick = () => noterNuit(S, b.dataset.h === choix ? '' : b.dataset.h));
+  } else nuit.innerHTML = '';
+  // Ce que Lucas a changé depuis la semaine d'avant
+  const ch = S.changements || [];
+  if (ch.length) {
+    const ligne = c => {
+      const n = c.nom ? `<b>${esc(c.nom)}</b> ` : '';
+      const kg = v => /^\d/.test(v) ? esc(v) + ' kg' : esc(v);
+      switch (c.type) {
+        case 'nouveau': return `${n}<span class="lucas-tag nouveau">nouveau</span> ${esc(c.apres)}`;
+        case 'retire': return `${n}<span class="lucas-tag retire">retiré</span>`;
+        case 'series': return `${n}séries ${esc(c.avant)} → <b>${esc(c.apres)}</b>`;
+        case 'charge': return `${n}charge prévue ${kg(c.avant)} → <b>${kg(c.apres)}</b>`;
+        case 'rpe': return `${n}RPE ${esc(c.avant)} → <b>${esc(c.apres)}</b>`;
+        case 'repos': return `${n}repos ${esc(c.avant)} → <b>${esc(c.apres)}</b>`;
+        case 'seance': return `Séance : ${esc(nomCourt(c.avant))} → <b>${esc(nomCourt(c.apres))}</b>`;
+        default: return n + esc(c.apres || '');
+      }
+    };
+    const vus = ch.slice(0, 4), reste = ch.slice(4);
+    lucas.innerHTML = `<div class="lucas-carte" role="note">
+      <div class="lucas-tete"><b>Lucas a changé ${ch.length} chose${ch.length > 1 ? 's' : ''}</b><span>depuis le ${esc(court(decaler(S.date, -7)))}</span></div>
+      <ul>${vus.map(c => `<li>${ligne(c)}</li>`).join('')}</ul>
+      ${reste.length ? `<details><summary>Voir les ${reste.length} autre${reste.length > 1 ? 's' : ''}</summary><ul>${reste.map(c => `<li>${ligne(c)}</li>`).join('')}</ul></details>` : ''}
+    </div>`;
+  } else lucas.innerHTML = '';
+  // Boxe thaï (ligne « SEANCE BOXE THAI » de la V2.7 : on écrit seulement sa colonne Remarque)
+  const bx = (S.exercices || []).find(e => e.boxe);
+  if (!bx) { boxe.innerHTML = ''; return; }
+  const st = bx.statut_boxe || '', ty = bx.type_boxe || '', chocs = /chocs t[êe]te : oui/i.test(bx.remarque || '');
+  const enAttente = file().some(x => x.date === S.date && x.ligne === bx.ligne);
+  const etiquette = st === 'faite' ? 'faite ✓' : st === 'absent' ? 'pas y allé' : st === 'ferme' ? 'club fermé' : S.date > AUJ ? 'prévue' : 'à noter';
+  let corps;
+  if (st === 'faite') {
+    corps = `<div class="segments compact boxe-types" role="group" aria-label="Type de séance">${[['technique', 'Technique'], ['normal', 'Normale'], ['sparring', 'Sparring']].map(([v, l]) => `<button type="button" data-t="${v}" class="${ty === v ? 'actif' : ''}" aria-pressed="${ty === v}">${l}</button>`).join('')}</div>
+      ${ty === 'sparring' ? `<div class="boxe-chocs"><span>Coups à la tête ?</span><div class="segments compact" role="group" aria-label="Coups à la tête">${[['non', 'Non'], ['oui', 'Oui']].map(([v, l]) => `<button type="button" data-c="${v}" class="${(chocs ? 'oui' : 'non') === v ? 'actif' : ''}">${l}</button>`).join('')}</div></div>
+        ${chocs ? '<p class="boxe-alerte">Pas de lourd demain. Maux de tête, vertiges ou nausée : arrête et consulte.</p>' : ''}` : ''}
+      <p class="petit boxe-pied">Comptée dans ta fatigue de la semaine. <button type="button" class="lien" data-b="">Annuler</button></p>`;
+  } else if (st === 'absent' || st === 'ferme') {
+    corps = `<p class="petit boxe-pied">${st === 'ferme' ? 'Club fermé : rien à rattraper.' : 'Aucune pénalité sur ta régularité.'} <button type="button" class="lien" data-b="">Annuler</button></p>`;
+  } else {
+    corps = `<div class="boxe-choix"><button type="button" class="btn principal" data-b="faite">Faite</button><button type="button" class="btn second" data-b="absent">Pas y allé</button></div>`;
+  }
+  boxe.innerHTML = `<div class="carte boxe-carte">
+      <div class="rangee-tete"><h3>Boxe thaï · 1 h</h3><span class="etiquette">${etiquette}${enAttente ? ' · en attente réseau' : ''}</span></div>
+      ${corps}
+      ${st !== 'ferme' ? '<button type="button" class="lien boxe-ferme" id="bx-ferme">Club fermé cette semaine (vacances)</button>' : ''}
+    </div>`;
+  $$('#seance-boxe [data-b]').forEach(b => b.onclick = () => noterBoxe(S, bx, b.dataset.b, b.dataset.b === 'faite' ? 'normal' : ''));
+  $$('#seance-boxe [data-t]').forEach(b => b.onclick = () => noterBoxe(S, bx, 'faite', b.dataset.t, false));
+  $$('#seance-boxe [data-c]').forEach(b => b.onclick = () => noterBoxe(S, bx, 'faite', 'sparring', b.dataset.c === 'oui'));
+  const bf = $('#bx-ferme'); if (bf) bf.onclick = () => clubFermeSemaine(S.date);
+}
+function texteBoxe(statut, type, chocs) {
+  if (statut === 'faite') return '✓ Faite · 1 h · ' + ({ technique: 'Technique', sparring: 'Sparring', normal: 'Normale' }[type] || 'Normale') + (type === 'sparring' ? ' · chocs tête : ' + (chocs ? 'oui' : 'non') : '');
+  if (statut === 'absent') return '✗ Pas y allé';
+  if (statut === 'ferme') return 'Club fermé (vacances)';
+  return '';
+}
+async function ecrireRemarque(date, e, remarque) {
+  const envoi = { date, ligne: e.ligne, nom: e.nom, remarque };
+  try {
+    const r = await appel('ecrire', envoi);
+    if (r.exercice) Object.assign(e, r.exercice);
+    return true;
+  } catch (err) {
+    if (/refuse|introuvable|change|reconnue|branché/.test(err.message)) { toast('V2.7 : ' + err.message); return false; }
+    const f = file().filter(x => !(x.date === date && x.ligne === e.ligne)); f.push(envoi); ecrireFile(f);
+    toast('Hors ligne : gardé dans le téléphone'); return true;
+  }
+}
+async function noterBoxe(S, e, statut, type, chocs) {
+  const avant = { remarque: e.remarque, statut_boxe: e.statut_boxe, type_boxe: e.type_boxe };
+  const rem = texteBoxe(statut, type, chocs);
+  Object.assign(e, { remarque: rem, statut_boxe: statut, type_boxe: statut === 'faite' ? type : '' });
+  garder('seance_' + S.date, S); vibrer(15); dessinerExtrasSeance(S);
+  const ok = await ecrireRemarque(S.date, e, rem);
+  if (!ok) Object.assign(e, avant);
+  garder('seance_' + S.date, S);
+  if (SEANCE === S) dessinerExtrasSeance(S);
+  if (ok && statut) toast(statut === 'faite' ? 'Boxe notée dans ta V2.7 ✓' : statut === 'absent' ? 'Noté : pas y allé, sans pénalité' : 'Noté : club fermé');
+}
+async function clubFermeSemaine(date) {
+  const lun = lundiDe(date), jours = Array.from({ length: 7 }, (_, k) => decaler(lun, k));
+  toast('Je note la semaine sans boxe…');
+  let n = 0;
+  for (const d of jours) {
+    let s = lire('seance_' + d) || A?.seances?.[d];
+    if (!s) { try { s = await appel('seance', { date: d }); garder('seance_' + d, s); } catch (e) { continue; } }
+    const e = (s.exercices || []).find(x => x.boxe);
+    if (!e || e.statut_boxe === 'faite' || e.statut_boxe === 'ferme') continue;
+    Object.assign(e, { remarque: texteBoxe('ferme'), statut_boxe: 'ferme', type_boxe: '' });
+    garder('seance_' + d, s);
+    if (SEANCE && SEANCE.date === d) { SEANCE = s; dessinerExtrasSeance(s); }
+    if (await ecrireRemarque(d, e, e.remarque)) n++;
+  }
+  toast(n ? `Semaine sans boxe notée (${n} séance${n > 1 ? 's' : ''}) · aucune pénalité` : 'Rien à changer cette semaine');
+}
+async function noterNuit(S, h) {
+  if (!S.bas) return;
+  const avant = { ...S.bas };
+  S.bas.heures = h === '5h30' ? 5.5 : h === '7h' ? 7 : h === '8h' ? 8 : null;
+  S.bas.sommeil = h ? 'Sommeil : ' + h : 'Sommeil :';
+  garder('seance_' + S.date, S); vibrer(15); dessinerExtrasSeance(S);
+  try {
+    const r = await appel('ecrire_bas', { date: S.date, sommeil: h });
+    if (r.bas) S.bas = r.bas;
+    garder('seance_' + S.date, S);
+    if (R?.suivi) { R.suivi.sommeil = (R.suivi.sommeil || []).filter(x => x[0] !== S.date); if (S.bas.heures != null) R.suivi.sommeil.push([S.date, S.bas.heures]); R.suivi.sommeil.sort((a, b) => a[0] < b[0] ? -1 : 1); garder('resume', R); }
+    toast(h ? 'Nuit notée dans ta V2.7 ✓' : 'Nuit effacée');
+  } catch (err) {
+    S.bas = avant; garder('seance_' + S.date, S);
+    toast(/branché/.test(err.message) ? 'Appli pas branchée' : 'Pas de réseau : nuit non notée, réessaie plus tard');
+  }
+  if (SEANCE === S) dessinerExtrasSeance(S);
+}
+
+// ---------- Fin de semaine pour Lucas (blocs « Retour sur semaine » et « Informations Semaine » de la V2.7) ----------
+const QUESTIONS_LUCAS = [
+  ['retour', 'Ton retour sur la semaine'],
+  ['fatigue_nerveuse', 'Fatigue nerveuse, sensation de fatigue', ['RAS', 'Un peu fatigué', 'Très fatigué']],
+  ['courbatures', 'Courbatures', ['Aucune', 'Légères', 'Fortes']],
+  ['conditions', 'Conditions inhabituelles, facteurs extérieurs', ['Rien de spécial', 'Salle bondée', 'Semaine de cours chargée']],
+  ['douleurs', 'Douleurs, raideurs ou gênes', ['Aucune']],
+  ['appreciation', 'Le choix des exercices te plaît ?', ['Tout me va']],
+  ['technique', 'Technique à retravailler, doutes', ['RAS']],
+  ['bilan', 'Bilan de la semaine', ['Bonne semaine']],
+  ['infos', 'Conditions pour la semaine qui vient'],
+  ['stress', 'Stress', ['Faible', 'Moyen', 'Élevé']],
+  ['attenuation', 'Quelque chose qui te freine ?', ['Rien']],
+  ['amenagement', 'Un aménagement à demander ?', ['Rien', 'Pas de boxe cette semaine']],
+  ['autre', 'Autre', []]
+];
+let lucasLundi = null, lucasServeur = {};
+const lundiLucasDefaut = () => { const d = deIso(AUJ).getDay(); return d === 1 ? decaler(lundiDe(AUJ), -7) : lundiDe(AUJ); };
+function propositionsLucas(lun) {
+  const dim = decaler(lun, 6), dans = d => d >= lun && d <= dim && d <= AUJ, p = {};
+  const nu = (R?.nutrition || []).filter(x => dans(x[0]));
+  const k = moyenne(nu.map(x => x[1]).filter(x => x > 0)), pas = moyenne(nu.map(x => x[2]).filter(x => x > 0));
+  if (k || pas) p.autre = [pas ? 'Moy pas : ' + ent(pas) : '', k ? 'Moy kcal : ' + ent(k) : ''].filter(Boolean).join(' · ');
+  const nuits = (R?.suivi?.sommeil || []).filter(x => dans(x[0])), courtes = nuits.filter(x => x[1] < 6.5);
+  if (courtes.length >= 2) p.fatigue_nerveuse = courtes.length + ' nuits courtes (moins de 6 h 30)';
+  else if (nuits.length >= 3) p.fatigue_nerveuse = 'RAS, ' + fr(moyenne(nuits.map(x => x[1])), 1) + ' h de sommeil en moyenne';
+  const bx = (R?.suivi?.boxe || []).filter(x => dans(x[0]));
+  const bF = bx.filter(x => x[1] === 'faite'), bS = bF.filter(x => x[2] === 'sparring'), bA = bx.filter(x => x[1] === 'absent');
+  if (bx.some(x => x[1] === 'ferme')) p.conditions = 'Club de boxe fermé cette semaine (vacances)';
+  else if (bA.length) p.conditions = 'Pas allé à la boxe ' + (bA.length > 1 ? bA.length + ' fois' : 'une fois');
+  const seances = (R?.seances || []).filter(s => dans(s.date)), faites = seances.filter(s => s.faite).length;
+  if (seances.length) p.bilan = faites + '/' + seances.length + ' séances faites' + (bF.length ? ' + ' + bF.length + ' boxe' + (bS.length ? ' (dont ' + bS.length + ' sparring)' : '') : '');
+  return p;
+}
+async function ouvrirFinSemaineLucas(lun) {
+  lucasLundi = lun || lucasLundi || lundiLucasDefaut();
+  EXO = null;
+  $('#f-etape').textContent = 'Fin de semaine · pour Lucas';
+  $('#f-defile').innerHTML = '<div class="squelette" style="height:80px;margin-top:10px"></div><div class="squelette" style="height:80px;margin-top:10px"></div>';
+  configurerPiedFeuille('action', { texte: 'Envoyer dans ma V2.7', action: envoyerFinSemaineLucas });
+  ouvrirFeuille();
+  let infos = null;
+  try { infos = await appel('infos_semaine', { date: lucasLundi }); } catch (e) { $('#f-defile').innerHTML = `<p class="msg err" style="margin-top:12px">${esc(e.message === 'pas branché' ? 'Appli pas branchée.' : 'Pas de réseau ou semaine introuvable dans la V2.7.')}</p>`; return; }
+  if (!feuilleOuverte) return;
+  lucasServeur = {}; (infos.champs || []).forEach(c => lucasServeur[c.cle] = c.valeur || '');
+  const prop = propositionsLucas(lucasLundi), autreLun = lucasLundi === lundiDe(AUJ) ? decaler(lucasLundi, -7) : lundiDe(AUJ);
+  const champ = ([cle, lib, rapides]) => {
+    if (!rapides) return `<h3 class="lucas-section">${esc(lib)}</h3>`;
+    if (!(cle in lucasServeur)) return '';
+    const val = lucasServeur[cle] || prop[cle] || '', propose = !lucasServeur[cle] && prop[cle];
+    return `<div class="lucas-q">
+      <label for="lq-${cle}"><span>${esc(lib)}</span>${propose ? '<small class="propose">proposé</small>' : lucasServeur[cle] ? '<small>déjà dans la V2.7</small>' : ''}</label>
+      ${rapides.length ? `<div class="lucas-rapides">${rapides.map(r => `<button type="button" class="puce" data-q="${cle}" data-v="${esc(r)}">${esc(r)}</button>`).join('')}</div>` : ''}
+      <textarea id="lq-${cle}" data-q="${cle}" rows="2" maxlength="500">${esc(val)}</textarea>
+    </div>`;
+  };
+  $('#f-defile').innerHTML = `<h2 class="exo-titre">Semaine du ${esc(court(lucasLundi))}</h2>
+    <p class="petit" style="margin-top:4px">Écrit dans ta V2.7 (blocs « Retour sur semaine » et « Informations Semaine »). Ce qui est marqué « proposé » vient de tes chiffres : corrige si besoin.</p>
+    <button type="button" class="lien" id="lq-autre-sem" style="margin-top:6px">Plutôt la semaine du ${esc(court(autreLun))}</button>
+    ${QUESTIONS_LUCAS.map(champ).join('')}`;
+  $('#lq-autre-sem').onclick = () => ouvrirFinSemaineLucas(autreLun);
+  $$('#f-defile .puce[data-q]').forEach(b => b.onclick = () => { const t = $('#lq-' + b.dataset.q); t.value = b.dataset.v; t.closest('.lucas-q')?.querySelector('.propose')?.remove(); vibrer(10); });
+  $('#f-defile').scrollTop = 0;
+}
+async function envoyerFinSemaineLucas() {
+  const valeurs = {};
+  $$('#f-defile textarea[data-q]').forEach(t => { const v = t.value.trim(); if (v !== (lucasServeur[t.dataset.q] || '')) valeurs[t.dataset.q] = v; });
+  if (!Object.keys(valeurs).length) { toast('Rien de nouveau à envoyer'); fermerFeuille(); return; }
+  const btn = $('#f-action'); btn.disabled = true; btn.textContent = 'Envoi dans la V2.7…';
+  try {
+    await appel('ecrire_infos_semaine', { date: lucasLundi, valeurs });
+    garder('lucas_' + lucasLundi, Date.now());
+    toast('Envoyé dans ta V2.7 ✓ Lucas le verra');
+    fermerFeuille(); dessinerCarteLucas();
+  } catch (e) { toast('Pas envoyé : ' + e.message); }
+  btn.disabled = false; btn.textContent = 'Envoyer dans ma V2.7';
+}
+function dessinerCarteLucas() {
+  const el = $('#lucas-carte'); if (!el) return;
+  const lun = lundiLucasDefaut(), fait = lire('lucas_' + lun), jour = deIso(AUJ).getDay();
+  const moment = fait ? 'envoyé ✓' : (jour === 0 || jour === 6 || jour === 1) ? 'à faire' : 'en fin de semaine';
+  $('#lucas-etat').textContent = moment;
+  el.innerHTML = `<span class="lucas-ligne"><b>Ta semaine en 2 minutes</b><span>Semaine du ${esc(court(lun))} · réponses déjà proposées, tu corriges et tu envoies.</span></span><span class="chev" aria-hidden="true">›</span>`;
+  el.onclick = () => ouvrirFinSemaineLucas(lun);
+}
+
+// ---------- Ce qui bloque (diagnostic de stagnation par muscle, science/REGLES.md G1) ----------
+function dessinerBlocages() {
+  const box = $('#p-blocages'), tete = $('#p-blocages-ancre'); if (!box) return;
+  const l = R?.suivi?.stagnation || [];
+  box.classList.toggle('cache', !l.length); tete.classList.toggle('cache', !l.length);
+  if (!l.length) { box.innerHTML = ''; return; }
+  const icone = { ok: ['✓', 'ok'], a_corriger: ['!', 'alerte'], inconnu: ['?', 'inconnu'], a_faire: ['→', 'action'], attendre: ['…', 'inconnu'] };
+  box.innerHTML = l.map(m => {
+    const prem = m.etapes.find(e => e.statut === 'a_corriger') || m.etapes[4];
+    return `<div class="bloc-muscle">
+      <div class="rangee-tete"><h3>${esc(m.muscle.replace(/^./, c => c.toUpperCase()))}</h3><span class="etiquette">${esc(m.exos.slice(0, 2).join(', '))}${m.exos.length > 2 ? '…' : ''}</span></div>
+      <p class="bloc-conseil"><b>${esc(prem.titre)}</b> · ${esc(prem.texte)} <span class="regle">${esc(prem.regle)}</span></p>
+      <details><summary>Les 5 vérifications, dans l'ordre</summary><ol class="etapes-g1">${m.etapes.map(e => { const [s, c] = icone[e.statut] || ['·', 'inconnu']; return `<li><i class="${c}" aria-label="${esc(e.statut)}">${s}</i><span><b>${esc(e.titre)}</b> <span class="regle">${esc(e.regle)}</span><br>${esc(e.texte)}</span></li>`; }).join('')}</ol></details>
+    </div>`;
+  }).join('');
+}
+function texteCharge() {
+  const c = (R?.suivi?.charge || []).slice(-1)[0]; if (!c) return '';
+  const [, mu, bx, sp, co, niv] = c;
+  return `Cette semaine : <b>${mu} muscu</b> + <b>${bx} boxe</b>${sp ? ' (' + sp + ' sparring)' : ''}${co ? ' · ' + co + ' nuit' + (co > 1 ? 's' : '') + ' courte' + (co > 1 ? 's' : '') : ''} → fatigue <b>${niv === 'haute' ? 'haute' : niv === 'basse' ? 'basse' : 'normale'}</b>`;
+}
+
+// ---------- Pack des 10 poses de Denis (formulaire de bilan mensuel) ----------
+const POSES_DENIS = [
+  ['relache_face', 'Relâché face', 'Face à l\'objectif, bras le long du corps, pieds largeur de hanches.'],
+  ['relache_gauche', 'Relâché gauche', 'Ton côté gauche vers l\'objectif, bras relâchés.'],
+  ['relache_dos', 'Relâché dos', 'Dos à l\'objectif, bras relâchés.'],
+  ['relache_droite', 'Relâché droite', 'Ton côté droit vers l\'objectif, bras relâchés.'],
+  ['double_biceps_face', 'Double biceps face', 'Bras pliés à hauteur d\'épaules, biceps serrés.'],
+  ['double_biceps_dos', 'Double biceps dos', 'Même pose, dos à l\'objectif, dos bien ouvert.'],
+  ['biceps_cage_gauche', 'Biceps cage gauche', 'Profil gauche, bras plié devant toi, cage gonflée.'],
+  ['biceps_cage_droite', 'Biceps cage droite', 'Profil droit, même pose.'],
+  ['side_triceps_droite', 'Side triceps droite', 'Profil droit, bras tendu le long du corps, triceps serré.'],
+  ['side_triceps_gauche', 'Side triceps gauche', 'Profil gauche, même pose.']
+];
+const POSE_VERS_VUE = { relache_face: 'face', relache_dos: 'dos', relache_droite: 'profil' };
+const vueAnalyse = v => POSE_VERS_VUE[v] || (/dos/.test(v) ? 'dos' : /gauche|droite/.test(v) ? 'profil' : /^(face|dos|profil)$/.test(v) ? v : 'face');
+const libVue = v => (POSES_DENIS.find(p => p[0] === v) || [v, v])[1];
+const ongletPhoto = () => nbOnglet === 'photos' || nbOnglet === 'denis';
+function posesFaites(date) { return R?.poses?.[date] || []; }
 
 // =====================================================================================
 // DÉMARRAGE & MISE À JOUR AUTOMATIQUE (code + données au retour sur l'iPhone)

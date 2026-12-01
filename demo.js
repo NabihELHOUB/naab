@@ -21,13 +21,17 @@ const DEMO_API = (function () {
     'Full Body 1': [['Mobilité hanches', '', '', ''], ['Squat', 3, 8, 82.5, '2:30'], ['Tempo Bench', 3, 8, 67.5, '2:30'], ['Traction Pronation', 3, 10, 0, '2:00'], ['RDL', 3, 10, 90, '2:00'], ['Élévations latérales halt.', 3, 14, 10, '1:00']],
     'Full Body 2': [['Échauffement épaules', '', '', ''], ['Front Squat', 3, 8, 65, '2:30'], ['Ad Press', 3, 9, 47.5, '2:00'], ['Rowing barre', 3, 10, 70, '2:00'], ['Hip Thrust', 3, 10, 110, '2:00'], ['Curl incliné halt.', 3, 12, 12, '1:00']],
     'Full Body 3': [['Mobilité', '', '', ''], ['Squat', 3, 6, 87.5, '3:00'], ['Bench Press', 3, 7, 75, '2:30'], ['Rowing haltère', 3, 10, 32, '1:30'], ['Dips', 3, 10, 0, '1:30'], ['Leg curl machine', 3, 12, 45, '1:00']],
-    'Renfo + Thai': [['Gainage', 3, '45 s', 0, '1:00'], ['Wrist Curl', 3, 15, 20, '1:00'], ['Neck rotation', 2, 15, 0, '0:45']]
+    'Renfo + Thai': [['Gainage', 3, '45 s', 0, '1:00'], ['Wrist Curl', 3, 15, 20, '1:00'], ['Neck rotation', 2, 15, 0, '0:45'], ['SEANCE BOXE THAI ', '', '', '']]
   };
   const seance = (date, nom, etat) => {
-    const l = EXOS[nom];
-    if (!l) return { date, trouve: true, nom, exercices: [], total: 0, faites: 0 };
+    let l = EXOS[nom];
+    const bas = { ligne: 40, sommeil: 'Sommeil :', kcal: date < AUJ ? 'Kcal : 2410' : 'Kcal : ', pas: date < AUJ ? 'Nbr de pas : 11200' : 'Nbr de pas :', fatigue: 'Fatigue :', heures: null };
+    if (!l) return { date, trouve: true, nom, exercices: [], total: 0, faites: 0, bas, changements: [] };
+    // En démo, la séance du jour a aussi sa ligne boxe (pour voir les boutons « Faite / Pas y allé »).
+    if (date === AUJ && !l.some(x => /boxe/i.test(x[0]))) l = [...l, ['SEANCE BOXE THAI ', '', '', '']];
     const barre = etat === 'barre', passe = etat === 'fait', partiel = etat === 'partiel';
     const ex = l.map(([n, set, rep, kg, repos], i) => {
+      if (!set && /boxe/i.test(n)) return { ligne: 10 + i, nom: n, echauffement: false, set: '', rep: '', poids: '', rpe: '', repos: '', objectif: '', remarque: date < AUJ ? '✓ Faite · 1 h · Technique' : '', barre, avant: null, boxe: true, statut_boxe: date < AUJ ? 'faite' : '', type_boxe: date < AUJ ? 'technique' : '' };
       if (!set) return { ligne: 10 + i, nom: n, echauffement: true, set: '', rep: '', poids: '', rpe: '', repos: '', objectif: '', remarque: '', barre, avant: null };
       const r = typeof rep === 'number' ? Array.from({ length: set }, (_, k) => rep + 1 - (k > 1 ? 1 : 0)).join(',') : rep;
       const rAv = /squat/i.test(n) && !/front/i.test(n) ? '9,9,9' : typeof rep === 'number' ? Array.from({ length: set }, (_, k) => rep - (k > 1 ? 1 : 0)).join(',') : rep;
@@ -40,7 +44,10 @@ const DEMO_API = (function () {
         avant: { rep: rAv, poids: kgT, rpe: '8', date: jour(-7) }
       };
     });
-    return { date, trouve: true, onglet: 'DEC', col: 5, nom, a_venir: barre, exercices: ex, total: barre ? 0 : ex.filter(e => e.set).length, faites: passe ? ex.filter(e => e.set).length : (partiel ? ex.filter(e => e.set && e.rep !== '?').length : 0) };
+    const changements = date === AUJ ? [
+      { type: 'charge', nom: 'Squat', avant: '82,5', apres: '85' }, { type: 'series', nom: 'RDL', avant: '2', apres: '3' },
+      { type: 'nouveau', nom: 'Leg curl machine', avant: '', apres: '3 séries' }, { type: 'retire', nom: 'Hack squat', avant: '2 séries', apres: '' }] : [];
+    return { date, trouve: true, onglet: 'DEC', col: 5, nom, a_venir: barre, exercices: ex, bas, changements, total: barre ? 0 : ex.filter(e => e.set).length, faites: passe ? ex.filter(e => e.set).length : (partiel ? ex.filter(e => e.set && e.rep !== '?').length : 0) };
   };
   const semaine = PROG.map((nom, i) => {
     const date = lundi(i);
@@ -391,8 +398,32 @@ const DEMO_API = (function () {
     bilan_physique: construireBilanPhysiqueDemo(),
     assiette: construireAssietteDemo(),
     photos: [...photosDates].sort(),
-    photos_meta: JSON.parse(JSON.stringify(photosMeta))
+    photos_meta: JSON.parse(JSON.stringify(photosMeta)),
+    poses: JSON.parse(JSON.stringify(posesDemo)),
+    suivi: suiviDemo()
   });
+  // v2.5 : nuits, boxe, charge, stagnation (même forme que rSuivi du script Google)
+  const posesDemo = {};
+  const infosDemo = { stress: '', attenuation: '', amenagement: '', autre: '', fatigue_nerveuse: '', courbatures: '', conditions: '', douleurs: '', appreciation: '', technique: '', bilan: '' };
+  const LIB_INFOS = { stress: 'Stress ?', attenuation: "Facteur D'attenuation ?", amenagement: 'Aménagement désiré ?', autre: 'Autre ?',
+    fatigue_nerveuse: 'Fatigue nerveuse, sensation de fatigue', courbatures: 'Courbatures', conditions: "Conditions inhabituelles d'entraînement ? Facteurs extérieurs ?",
+    douleurs: 'Douleur(s), raideur(s) ou gêne(s) ?', appreciation: "Appréciation de la séléction d'exercice", technique: "Technique(s) à retravailler ? Incertitudes d'éxécution ?", bilan: 'Bilan' };
+  const suiviDemo = () => {
+    const sommeil = [], boxe = [];
+    for (let n = -27; n < 0; n++) { const h = [7, 8, 7, 5.5, 7, 8, 7][(n + 28) % 7]; sommeil.push([jour(n), h]); }
+    Object.values(memoire).forEach(s => { if (s.bas && s.bas.heures != null && !sommeil.some(x => x[0] === s.date)) sommeil.push([s.date, s.bas.heures]); });
+    sommeil.sort((a, b) => a[0] < b[0] ? -1 : 1);
+    for (let w = 3; w >= 1; w--) boxe.push([lundi(3 - 7 * w), w === 2 ? 'ferme' : 'faite', w === 1 ? 'sparring' : w === 2 ? '' : 'normal']);
+    const charge = [3, 2, 1, 0].map(w => [lundi(-7 * w), w ? 4 : 2, w === 2 ? 0 : 1, w === 1 ? 1 : 0, 1, w === 1 ? 'normale' : w ? 'normale' : 'basse']);
+    const etapes = [
+      { n: 1, titre: 'Sommeil', regle: 'E1 · Solide', statut: 'a_corriger', texte: '3 nuits sous 6 h 30 ces 14 derniers jours : une nuit courte retire environ 7,6 % de performance. Dors plus avant de toucher aux charges.' },
+      { n: 2, titre: 'Calories et poids', regle: 'B2 · Solide', statut: 'ok', texte: kMoy + ' kcal par jour en moyenne : pas de manque d\'énergie.' },
+      { n: 3, titre: 'Protéines', regle: 'C1 · Solide', statut: 'ok', texte: '183 g par jour (2,43 g/kg) : repère de 1,6 g/kg atteint.' },
+      { n: 4, titre: 'Boxe la veille', regle: 'A15 · Solide/Probable', statut: 'ok', texte: 'Pas de boxe juste avant ces séances (0 sur 4).' },
+      { n: 5, titre: 'Volume, puis variante', regle: 'A1 · Solide, puis A12 · Solide', statut: 'attendre', texte: 'Environ 6 séries par semaine sur pectoraux. D\'abord régler les étapes au-dessus, ensuite seulement +1 à 2 séries par semaine. Changer d\'exercice, seulement en dernier.' }
+    ];
+    return { sommeil, boxe, charge, stagnation: [{ muscle: 'pectoraux', exos: ['Tempo Bench'], etapes, conseil: 'Sommeil (E1 · Solide) : ' + etapes[0].texte }] };
+  };
   const accueil = () => ({
     aujourdhui: AUJ, lu_le: new Date().toISOString(), semaine,
     nutrition: {
@@ -419,8 +450,24 @@ const DEMO_API = (function () {
       }
       case 'ecrire': {
         const s = memoire[d.date], e = s && s.exercices.find(x => x.ligne === d.ligne);
-        if (e) Object.assign(e, { rep: d.rep, poids: d.poids, remarque: d.remarque || '' }, d.rpe ? { rpe: d.rpe } : {});
+        if (e && e.boxe) {
+          e.remarque = d.remarque || '';
+          e.statut_boxe = /ferm|vacances|[ée]cole/i.test(e.remarque) ? 'ferme' : /pas y all|✗/i.test(e.remarque) ? 'absent' : /✓|fait/i.test(e.remarque) ? 'faite' : '';
+          e.type_boxe = e.statut_boxe === 'faite' ? (/sparring/i.test(e.remarque) ? 'sparring' : /technique/i.test(e.remarque) ? 'technique' : 'normal') : '';
+        } else if (e) Object.assign(e, { rep: d.rep, poids: d.poids, remarque: d.remarque || '' }, d.rpe ? { rpe: d.rpe } : {});
         return { ok: true, changes: [], exercice: e ? JSON.parse(JSON.stringify(e)) : null };
+      }
+      case 'ecrire_bas': {
+        if (!memoire[d.date]) memoire[d.date] = seance(d.date, 'Repos', 'repos');
+        const b = memoire[d.date].bas;
+        if (d.sommeil !== undefined) { b.sommeil = d.sommeil ? 'Sommeil : ' + d.sommeil : 'Sommeil :'; const m = String(d.sommeil).match(/^(\d+)h(\d\d)?$/); b.heures = m ? +m[1] + (+(m[2] || 0)) / 60 : null; }
+        if (d.fatigue !== undefined) b.fatigue = d.fatigue ? 'Fatigue : ' + d.fatigue : 'Fatigue :';
+        return { ok: true, changes: [], bas: JSON.parse(JSON.stringify(b)) };
+      }
+      case 'infos_semaine': return { lundi: lundi(0), onglet: 'DEC', champs: Object.keys(infosDemo).map(cle => ({ cle, libelle: LIB_INFOS[cle], valeur: infosDemo[cle] })) };
+      case 'ecrire_infos_semaine': {
+        Object.entries(d.valeurs || {}).forEach(([k, v]) => { if (k in infosDemo) infosDemo[k] = String(v); });
+        return { ok: true, changes: [], infos: { lundi: lundi(0), champs: Object.keys(infosDemo).map(cle => ({ cle, libelle: LIB_INFOS[cle], valeur: infosDemo[cle] })) } };
       }
       case 'ecrire_objectifs': {
         ciblesDemo.kcal = Math.round(+d.kcal || ciblesDemo.kcal);
@@ -446,8 +493,11 @@ const DEMO_API = (function () {
         const nom = `bilan-${d.date}-${d.vue}.jpg`;
         photosCustom[nom] = String(d.base64 || '').replace(/^data:image\/\w+;base64,/, '');
         if (d.meta) photosMeta[nom] = d.meta;
-        if (!photosDates.includes(d.date)) { photosDates.push(d.date); photosDates.sort(); }
-        return { ok: true, nom, photos: [...photosDates], meta: photosMeta[nom] || null };
+        const alias = { relache_face: 'face', relache_dos: 'dos', relache_droite: 'profil' }[d.vue];
+        if (alias) { photosCustom[`bilan-${d.date}-${alias}.jpg`] = photosCustom[nom]; if (d.meta) photosMeta[`bilan-${d.date}-${alias}.jpg`] = d.meta; }
+        if (!/^(face|dos|profil)$/.test(d.vue)) { posesDemo[d.date] = [...new Set([...(posesDemo[d.date] || []), d.vue])]; }
+        if ((alias || /^(face|dos|profil)$/.test(d.vue)) && !photosDates.includes(d.date)) { photosDates.push(d.date); photosDates.sort(); }
+        return { ok: true, nom, photos: [...photosDates], poses: JSON.parse(JSON.stringify(posesDemo)), meta: photosMeta[nom] || null };
       }
       case 'photo': {
         const base64 = genererPhotoDemoBase64(d.nom);

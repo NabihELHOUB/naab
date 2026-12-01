@@ -529,3 +529,64 @@ h3{font-size:16.5px;font-weight:750;letter-spacing:-.25px}
 
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
 @media (min-width:700px){body{padding-top:calc(var(--haut) + 20px)}}
+
+/* ===== v2.5 : nuit 1 tap, boxe thaï, changements de Lucas, fin de semaine Lucas, ce qui bloque, pack Denis ===== */
+.lien{color:var(--bleu);font-size:13.5px;font-weight:700;text-decoration:underline;text-underline-offset:3px;min-height:40px;display:inline-flex;align-items:center;background:none;border:0;padding:0;cursor:pointer}
+.regle{display:inline-block;font-size:11.5px;font-weight:700;color:var(--encre-2);background:var(--carte-2);box-shadow:inset 0 0 0 1px var(--trait);border-radius:7px;padding:1px 6px;white-space:nowrap}
+.nuit-rangee{margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 8px 8px 14px;border-radius:16px;background:var(--carte);box-shadow:var(--ombre)}
+.nuit-lib{font-size:13.5px;font-weight:700;color:var(--encre)}
+.nuit-conseil{margin-top:6px;font-size:13px;line-height:1.4;color:var(--encre-2);padding:0 4px}
+.lucas-carte{margin-top:10px;padding:12px 14px;border-radius:18px;background:var(--carte);box-shadow:var(--ombre);border-left:4px solid var(--bleu)}
+.lucas-tete{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:14px;color:var(--encre)}
+.lucas-tete span{font-size:12.5px;font-weight:600;color:var(--encre-3);white-space:nowrap}
+.lucas-carte ul{list-style:none;padding:0;margin-top:6px;display:grid;gap:4px}
+.lucas-carte li{font-size:13.5px;line-height:1.4;color:var(--encre-2)}
+.lucas-carte li b{color:var(--encre)}
+.lucas-carte summary{font-size:13px;font-weight:700;color:var(--bleu);margin-top:6px;min-height:32px;display:flex;align-items:center;cursor:pointer}
+.lucas-tag{font-size:11.5px;font-weight:750;border-radius:6px;padding:1px 6px}
+.lucas-tag.nouveau{color:var(--vert);background:var(--vert-fond)}
+.lucas-tag.retire{color:var(--rouge);background:var(--rouge-fond)}
+.boxe-carte h3{font-size:16px;font-weight:750}
+.boxe-choix{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.boxe-choix .btn{min-height:48px;width:100%}
+.boxe-types{margin-top:12px;width:100%}
+.boxe-types button{flex:1}
+.boxe-chocs{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;font-size:13.5px;font-weight:650;color:var(--encre)}
+.boxe-alerte{margin-top:8px;font-size:13px;line-height:1.4;color:var(--rouge);font-weight:650}
+.boxe-pied{margin-top:8px}
+.boxe-pied .lien{min-height:32px;margin-left:4px}
+.boxe-ferme{margin-top:4px}
+.lucas-bouton{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.lucas-ligne{display:grid;gap:3px}
+.lucas-ligne b{font-size:15px;color:var(--encre)}
+.lucas-ligne span{font-size:13px;line-height:1.4;color:var(--encre-2)}
+.lucas-section{font-size:15px;font-weight:800;margin-top:18px;color:var(--encre)}
+.lucas-q{margin-top:12px}
+.lucas-q label{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:13.5px;font-weight:700;color:var(--encre)}
+.lucas-q label small{font-size:11.5px;font-weight:700;color:var(--encre-3);white-space:nowrap}
+.lucas-q label small.propose{color:#755700}
+@media (prefers-color-scheme: dark){.lucas-q label small.propose{color:var(--accent)}}
+.lucas-q textarea{width:100%;margin-top:6px;min-height:48px;border-radius:var(--r-champ);border:1.5px solid var(--trait);background:var(--carte);padding:10px 12px;font-size:15px;line-height:1.4;resize:vertical}
+.lucas-rapides{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.puce{min-height:34px;padding:0 12px;border-radius:999px;background:var(--carte-2);box-shadow:inset 0 0 0 1px var(--trait);font-size:13px;font-weight:650;color:var(--encre)}
+.puce:active{transform:scale(.97)}
+.bloc-muscle+.bloc-muscle{margin-top:14px;padding-top:14px;border-top:1px solid var(--trait)}
+.bloc-muscle h3{font-size:16px;font-weight:750}
+.bloc-conseil{margin-top:6px;font-size:13.5px;line-height:1.45;color:var(--encre-2)}
+.bloc-conseil b{color:var(--encre)}
+.bloc-muscle summary{font-size:13px;font-weight:700;color:var(--bleu);margin-top:6px;min-height:36px;display:flex;align-items:center;cursor:pointer}
+.etapes-g1{list-style:none;padding:0;display:grid;gap:8px;margin-top:4px}
+.etapes-g1 li{display:grid;grid-template-columns:24px 1fr;gap:8px;font-size:13px;line-height:1.4;color:var(--encre-2)}
+.etapes-g1 li b{color:var(--encre)}
+.etapes-g1 i{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:800}
+.etapes-g1 i.ok{background:var(--vert-fond);color:var(--vert)}
+.etapes-g1 i.alerte{background:var(--rouge-fond);color:var(--rouge)}
+.etapes-g1 i.inconnu{background:var(--carte-2);color:var(--encre-2);box-shadow:inset 0 0 0 1px var(--trait)}
+.etapes-g1 i.action{background:var(--accent);color:#111111}
+.charge-ligne{margin-top:10px;font-size:13.5px;line-height:1.45;color:var(--encre-2)}
+.charge-ligne b{color:var(--encre)}
+.ph-grille-poses{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:10px}
+.ph-grille-poses .ph-slot{text-align:left;padding:9px 11px}
+.ph-grille-poses .ph-slot span{display:block;font-size:12.5px}
+.pose-aide{margin-top:10px;font-size:13px;line-height:1.45;color:var(--encre-2);padding:10px 12px;border-radius:14px;background:var(--carte-2)}
+.pose-aide b{color:var(--encre)}
