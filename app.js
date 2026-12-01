@@ -2,17 +2,22 @@
 /* Naab V2 — l'appli. Données : script Google (accueil, seance, resume, photo, ecrire, ecrire_objectifs). */
 
 // ---------- Branchement : lien magique #u=…&j=… (la partie après # ne part jamais sur le réseau) ----------
+function urlScriptValide(u) {
+  return /^https:\/\/script\.google\.com\/macros\/s\/|^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(String(u || '').trim());
+}
 (function () {
   if (!location.hash) return;
-  const p = new URLSearchParams(location.hash.slice(1));
-  if (p.get('u')) localStorage.setItem('naab_url', p.get('u'));
-  if (p.get('j')) localStorage.setItem('naab_jeton', p.get('j'));
-  if (p.get('u') && p.get('j')) sessionStorage.removeItem('naab_demo');
+  const p = new URLSearchParams(location.hash.slice(1)), u = p.get('u'), j = p.get('j');
+  if (u && j && urlScriptValide(u)) {
+    localStorage.setItem('naab_url', u.trim());
+    localStorage.setItem('naab_jeton', j.trim());
+    sessionStorage.removeItem('naab_demo');
+  }
   history.replaceState(null, '', location.pathname + location.search);
 })();
 const PARAMS = new URLSearchParams(location.search);
 let DEMO = PARAMS.has('demo') || sessionStorage.getItem('naab_demo') === '1';
-const VERSION = '2.3 · 01/12/2026';
+const VERSION = '2.4 · 01/12/2026';
 const reglages = () => ({ url: localStorage.getItem('naab_url') || '', jeton: localStorage.getItem('naab_jeton') || '' });
 const branche = () => DEMO || !!(reglages().url && reglages().jeton);
 const CLE = k => (DEMO ? 'demo_' : 'naab_') + k;
@@ -218,7 +223,8 @@ function dessinerAccueil() {
     salut = 'Aujourd\'hui c\'est <span class="surligne">' + esc(nom) + '</span>.';
     const premier = travail.find(e => !fait(e.rep));
     const o = premier && objectif(premier, se.nom);
-    quoi = travail.length ? travail.length + ' exos' + (premier ? ' · début : <b>' + esc(premier.nom.replace(/^\+\s*/, '')) + '</b>' + (o ? ' (' + esc(o.court) + ')' : '') : '') : '';
+    const lblObj = o ? (o.action === 'monter' ? 'monte à ' + o.court : 'objectif ' + o.court) : '';
+    quoi = travail.length ? travail.length + ' exos' + (premier ? ' · début : <b>' + esc(premier.nom.replace(/^\+\s*/, '')) + '</b>' + (lblObj ? ' (' + esc(lblObj) + ')' : '') : '') : '';
     if (faites) bouton = 'Reprendre la séance (' + faites + '/' + travail.length + ')';
   }
   $('#salut').innerHTML = salut; $('#quoi').innerHTML = quoi;
@@ -232,9 +238,10 @@ function dessinerAccueil() {
 function dessinerSemaine() {
   if (A.aujourdhui && A.aujourdhui !== AUJ) { $('#semaine').innerHTML = '<div class="squelette" style="height:56px;flex:1"></div>'; return; }
   $('#semaine').innerHTML = (A.semaine || []).map((s, i) => {
-    const sym = { fait: '✓', repos: '–', aujourdhui: '•', partiel: '½', manque: '×', avenir: '', vide: '', barre: '≈' }[s.etat] || '';
+    const sym = { fait: '✓', repos: '–', aujourdhui: '•', partiel: '½', manque: '×', avenir: '○', vide: '', barre: '≈' }[s.etat] || '';
+    const mot = { fait: 'fait', repos: 'repos', aujourdhui: 'auj.', partiel: 'partiel', manque: 'manqué', avenir: 'prévu', vide: '', barre: 'copie' }[s.etat] || '';
     const lib = s.etat === 'repos' ? 'Repos' : nomCourt(s.nom);
-    return `<button class="jour ${s.etat}" data-d="${s.date}" aria-label="${JOURS[deIso(s.date).getDay()]} : ${esc(lib)}, ${s.etat === 'barre' ? 'copie barrée en attente du coach' : s.etat}"><div class="j">${JC[i]}</div><div class="r">${sym}</div></button>`;
+    return `<button class="jour ${s.etat}" data-d="${s.date}" aria-label="${JOURS[deIso(s.date).getDay()]} : ${esc(lib)}, ${s.etat === 'barre' ? 'copie barrée en attente du coach' : s.etat}"><div class="j">${JC[i]}</div><div class="r">${sym}</div><div class="m">${mot}</div></button>`;
   }).join('');
   $$('#semaine .jour').forEach(b => b.onclick = () => { jourChoisi = b.dataset.d; aller('seance'); });
 }
@@ -285,13 +292,17 @@ function dessinerTuiles() {
 
 function phraseEnergie(e) {
   if (!e || !e.decision) return null;
-  const k = e.kcal_moy, c = ciblesActuelles().kcal || e.cible_kcal;
+  const n7 = joursNutri().filter(j => ecartJours(j.date, AUJ) < 7 && ecartJours(j.date, AUJ) >= 0 && j.kcal > 0);
+  const k7 = moyenne(n7.map(j => j.kcal));
+  const k = k7 != null ? k7 : e.kcal_moy;
+  const lblPer = k7 != null ? 'sur 7 j' : 'en moyenne';
+  const c = ciblesActuelles().kcal || e.cible_kcal;
   const pk = (pesees().slice(-1)[0] || [0, 70])[1], km = (e.pct_par_mois || 0) * pk / 100, vise = signe(0.005 * pk, 2);
   switch (e.decision) {
-    case 'manger_la_cible': return { titre: 'Mange ta cible', cls: 'jaune', txt: `Moyenne à ${ent(k)} kcal/j pour ${ent(c)} visées : atteins d'abord ta cible actuelle.` };
+    case 'manger_la_cible': return { titre: 'Mange ta cible', cls: 'jaune', txt: `Moyenne ${lblPer} à ${ent(k)} kcal/j pour ${ent(c)} visées : atteins d'abord ta cible actuelle.` };
     case 'monter': return { titre: `Monte à ${ent(e.nouvelle_cible)} kcal`, cls: 'jaune', txt: `Rythme trop lent (${signe(km, 1)} kg/mois, visé ${vise}) : +${ent(e.nouvelle_cible - c)} kcal/j.` };
     case 'baisser': return { titre: `Descends à ${ent(e.nouvelle_cible)} kcal`, cls: 'alerte', txt: `Hausse un peu rapide (${signe(km, 1)} kg/mois) : −${ent(c - e.nouvelle_cible)} kcal/j.` };
-    case 'garder': return { titre: `Garde ${ent(c)} kcal`, cls: 'bon', txt: /pas ont changé/.test(e.raison) ? 'Tes pas ont beaucoup bougé : on attend une semaine stable avant d\'ajuster.' : `Rythme propre (${signe(km, 1)} kg/mois) avec ${ent(k)} kcal/j en moyenne.` };
+    case 'garder': return { titre: `Garde ${ent(c)} kcal`, cls: 'bon', txt: /pas ont changé/.test(e.raison) ? 'Tes pas ont beaucoup bougé : on attend une semaine stable avant d\'ajuster.' : `Rythme propre (${signe(km, 1)} kg/mois) avec ${ent(k)} kcal/j (${lblPer}).` };
     default: return { titre: 'Encore quelques pesées', cls: '', txt: '20 pesées sur 4 semaines suffisent pour estimer ta dépense réelle.' };
   }
 }
@@ -403,9 +414,24 @@ function objectif(e, nomSeance) {
   const o = R?.objectifs?.[cle(e.nom) + '|' + famille(nomSeance)];
   const av = e.avant ? lireSeries(e.avant.rep, e.avant.poids, e.set).filter(x => fait(x.rep)) : [];
   const avMax = av.length ? Math.max(...av.map(x => repsDe(x.rep))) : null;
+  const avMin = av.length ? Math.min(...av.map(x => repsDe(x.rep) || 0)) : null;
   if (o && o.action === 'monter') return { action: 'monter', poids: o.poids, poidsTxt: o.poids_txt || fr(o.poids, 2), reps: null, court: fr(o.poids, 2) + ' kg', grand: 'Monte à ' + (o.poids_txt || fr(o.poids, 2)) + ' kg', note: (o.seuil ? 'Tu as validé ' + o.seuil + ' reps propres sur toutes les séries : le poids monte.' : o.raison) };
   if (o && o.reps_vise) return { action: o.action, poids: o.poids, reps: o.reps_vise, court: o.reps_vise + ' reps', grand: 'Bats ça : ' + o.reps_vise + ' reps', note: o.action === 'signaler' ? 'Bloqué depuis 4 séances. Vise +1 rep ; sinon −10 % sur 2 semaines ou variante coach.' : 'Le poids montera à ' + fr(o.seuil, 1) + ' reps sur toutes les séries.' };
-  if (avMax) return { action: 'garder', poids: nombre(e.avant.poids), reps: avMax + 1, court: (avMax + 1) + ' reps', grand: 'Bats ça : ' + (avMax + 1) + ' reps', note: 'Une rep de plus que la semaine dernière.' };
+  const mPlage = String(e.objectif || '').match(/(\d+)\s*[-–à]\s*(\d+)/);
+  if (av.length && mPlage && avMin >= +mPlage[2]) {
+    const kgAv = nombre(String(e.avant.poids || '').split('/')[0]);
+    const inc = PAS_BARRE.test(e.nom) ? 1 : 2.5;
+    if (kgAv && kgAv > 0) {
+      const kgN = Math.round((kgAv + inc) * 100) / 100;
+      return { action: 'monter', poids: kgN, poidsTxt: fr(kgN, 2), reps: +mPlage[1], court: fr(kgN, 2) + ' kg', grand: 'Monte à ' + fr(kgN, 2) + ' kg', note: `Plage ${mPlage[1]}–${mPlage[2]} validée (${e.avant.rep}) : monte la charge et repars vers ${mPlage[1]}–${mPlage[2]} reps.` };
+    }
+    return { action: 'monter', poids: 0, poidsTxt: '+lest', reps: +mPlage[1], court: '+lest', grand: 'Ajoute du lest', note: `Plage ${mPlage[1]}–${mPlage[2]} dépassée (${e.avant.rep}) : ajoute un peu de lest.` };
+  }
+  if (avMax) {
+    const plafond = mPlage ? +mPlage[2] : null;
+    const cibleR = plafond ? Math.min(avMax + 1, plafond) : avMax + 1;
+    return { action: 'garder', poids: nombre(e.avant.poids), reps: cibleR, court: cibleR + ' reps', grand: 'Bats ça : ' + cibleR + ' reps', note: plafond ? `Vise ${plafond} reps propres sur toutes les séries avant de monter la charge.` : 'Une rep de plus que la semaine dernière.' };
+  }
   return null;
 }
 
@@ -416,7 +442,7 @@ async function chargerSeance(date) {
   afficherSync(); MODIFIE = false;
   const g = lire('seance_' + date);
   if (g) { SEANCE = g; dessinerSeance(); }
-  else { SEANCE = null; $('#seance-nom').textContent = ''; $('#fil').innerHTML = ''; $('#seance-resume').textContent = ''; $('#seance-action').innerHTML = ''; $('#liste-exos').innerHTML = '<div class="squelette" style="height:66px"></div><div class="squelette" style="height:66px"></div><div class="squelette" style="height:66px"></div>'; }
+  else { SEANCE = null; $('#seance-nom').textContent = ''; $('#fil').innerHTML = ''; $('#seance-resume').textContent = ''; $('#seance-carburant')?.classList.add('cache'); $('#seance-action').innerHTML = ''; $('#liste-exos').innerHTML = '<div class="squelette" style="height:66px"></div><div class="squelette" style="height:66px"></div><div class="squelette" style="height:66px"></div>'; }
   try {
     const frais = await appel('seance', { date });
     garder('seance_' + date, frais);
@@ -429,6 +455,8 @@ const tousTravailDe = S => S.exercices.map((e, i) => ({ e, i })).filter(x => Str
 const travailDe = S => tousTravailDe(S).filter(x => !x.e.barre);
 function dessinerSeance() {
   const S = SEANCE;
+  const carbEl = $('#seance-carburant');
+  if (carbEl) { carbEl.classList.add('cache'); carbEl.innerHTML = ''; }
   if (!S.trouve) { $('#seance-nom').textContent = ''; $('#fil').innerHTML = ''; $('#seance-action').innerHTML = ''; $('#seance-resume').textContent = ''; $('#liste-exos').innerHTML = '<div class="vide-etat"><span class="main-ecrite">Rien dans la V2.7 ce jour-là.</span>Le coach n\'a peut-être pas encore préparé ce mois.</div>'; return; }
   const Ttous = tousTravailDe(S), T = travailDe(S), nf = T.filter(x => fait(x.e.rep)).length;
   $('#seance-nom').textContent = nomCourt(S.nom) || 'Séance';
@@ -445,11 +473,15 @@ function dessinerSeance() {
   }
   if (S.a_venir) {
     $('#fil').innerHTML = '';
-    $('#seance-resume').textContent = Ttous.length + ' exercices copiés · texte barré dans la V2.7';
-    $('#seance-action').innerHTML = '<div class="bandeau-copie"><b>Copie de la semaine dernière (texte barré)</b><span>Lucas a collé cette trame en la barrant en attendant de la reprogrammer. Tous les exercices restent consultables ci-dessous.</span></div>';
+    $('#seance-resume').textContent = Ttous.length + ' exercices copiés · en attente de Lucas';
+    $('#seance-action').innerHTML = '<div class="bandeau-copie"><b>Copie provisoire (texte barré dans la V2.7)</b><span>Lucas a collé la semaine précédente en la barrant avant d\'ajuster tes charges. Tu peux consulter chaque exercice en aperçu.</span></div>';
   } else {
     $('#fil').innerHTML = T.map(x => `<i class="${fait(x.e.rep) ? 'fait' : ''}"></i>`).join('');
     $('#seance-resume').textContent = nf === T.length ? 'Séance complète · ' + T.length + ' exercices notés' : nf + ' sur ' + T.length + ' exercices notés';
+    if (carbEl && S.date === AUJ && nf < T.length && R?.assiette?.pre_seance) {
+      carbEl.className = 'carburant-bandeau';
+      carbEl.innerHTML = `<b>Carburant pré-séance</b> · ${esc(R.assiette.pre_seance)}`;
+    }
     const premier = T.find(x => !fait(x.e.rep));
     $('#seance-action').innerHTML = premier ? `<button class="btn principal" style="margin-top:12px" id="b-go">${nf ? 'Continuer · ' + esc(premier.e.nom.replace(/^\+\s*/, '')) : 'Commencer la séance'}</button>` : `<button class="btn second" style="margin-top:12px;width:100%" id="b-go">Voir le bilan de la séance</button>`;
     $('#b-go').onclick = () => premier ? ouvrirExo(premier.i) : ouvrirBilan();
@@ -460,10 +492,10 @@ function dessinerSeance() {
     num++;
     const sousLigne = `${esc(e.set)}${e.poids ? ' × ' + esc(e.poids) + (/^\d/.test(String(e.poids).trim()) ? ' kg' : '') : ' série' + (String(e.set).trim() === '1' ? '' : 's')}`;
     if (e.barre) {
-      const repCopie = e.rep && !String(e.rep).includes('?') ? `<div class="obj">copié<b>${esc(e.rep)}</b></div>` : `<div class="obj">barré<b>à venir</b></div>`;
+      const repCopie = e.rep && !String(e.rep).includes('?') ? `<div class="obj">copié<b>${esc(e.rep)}</b></div>` : `<div class="obj">copie<b>à venir</b></div>`;
       return `<button class="ligne-exo copie-barree" data-i="${i}">
         <div class="rond">${num}</div>
-        <div style="min-width:0"><div class="nom">${esc(e.nom.replace(/^\+\s*/, ''))}</div><div class="info">${sousLigne} · barré</div></div>
+        <div style="min-width:0"><div class="nom">${esc(e.nom.replace(/^\+\s*/, ''))}</div><div class="info">${sousLigne}</div></div>
         ${repCopie}
       </button>`;
     }
@@ -486,8 +518,15 @@ $('#jour-plus').onclick = () => { jourChoisi = decaler(jourChoisi, 1); chargerSe
 // ---------- Feuille polyvalente ----------
 let feuilleOuverte = false, EXO = null, minuteur = null, finRepos = 0, sauveMinuteur = null;
 function configurerPiedFeuille(mode, opts = {}) {
+  const pied = $('#f-pied');
+  if (mode === 'aucun') {
+    pied.classList.add('cache');
+    $('#f-fermer').onclick = fermerFeuille;
+    return;
+  }
+  pied.classList.remove('cache');
   const exo = mode === 'exo';
-  ['#f-ajuste', '#f-repos', '#f-suivant'].forEach(s => $(s).classList.toggle('cache', !exo));
+  ['#f-ajuste', '#f-suivant'].forEach(s => $(s).classList.toggle('cache', !exo));
   const act = $('#f-action');
   act.classList.toggle('cache', exo);
   if (!exo) {
@@ -501,6 +540,7 @@ function ouvrirFeuille() { feuilleOuverte = true; $('#feuille').classList.add('o
 function fermerFeuille() {
   if (EXO && EXO.modifie) sauverExo(EXO.i);
   arreterCameraBilan();
+  arreterScanAliment();
   feuilleOuverte = false; EXO = null;
   $('#feuille').classList.remove('ouverte'); $('#feuille-fond').classList.remove('ouverte');
   document.body.style.overflow = '';
@@ -538,71 +578,97 @@ function dessinBarre(kg) {
   return `<div class="barre"><svg viewBox="0 0 340 84" aria-hidden="true"><rect x="14" y="39" width="312" height="6" rx="3" fill="var(--encre-3)"/><rect x="104" y="33" width="8" height="18" rx="2" fill="var(--encre-2)"/><rect x="228" y="33" width="8" height="18" rx="2" fill="var(--encre-2)"/>${g}</svg><div class="legende">${txt}</div></div>`;
 }
 
-function ouvrirExo(i) {
-  configurerPiedFeuille('exo');
+function ouvrirExo(i, deverrouille = false) {
   const S = SEANCE, e = S.exercices[i], T = (S.a_venir || e.barre) ? tousTravailDe(S) : travailDe(S), pos = T.findIndex(x => x.i === i);
-  const o = objectif(e, S.nom);
-  EXO = { i, modifie: false, series: lireSeries(e.rep, e.poids, e.set).map(x => ({ ...x, rep: e.barre ? '?' : x.rep, ok: !e.barre && fait(x.rep) })) };
+  const lectureSeule = !!(e.barre && !deverrouille);
+  if (lectureSeule) {
+    const suivL = T[pos + 1];
+    configurerPiedFeuille('action', {
+      texte: suivL ? 'Aperçu suivant · ' + suivL.e.nom.replace(/^\+\s*/, '') : 'Fermer l\'aperçu',
+      second: true,
+      action: () => suivL ? ouvrirExo(suivL.i, false) : fermerFeuille()
+    });
+  } else {
+    configurerPiedFeuille('exo');
+  }
+  const o = lectureSeule ? null : objectif(e, S.nom);
+  EXO = {
+    i, modifie: false, lectureSeule,
+    series: lireSeries(e.rep, e.poids, e.set).map(x => ({
+      ...x,
+      rep: lectureSeule ? x.rep : (e.barre ? '?' : x.rep),
+      ok: !e.barre && fait(x.rep)
+    }))
+  };
   if (o?.action === 'monter' && !EXO.series.some(x => x.ok)) EXO.series.forEach(x => { x.poids = o.poidsTxt || fr(o.poids, 2); });
   const refAvant = e.avant || (e.barre && e.rep ? { rep: e.rep, poids: e.poids } : null);
   const av = refAvant ? `<div class="avant">${e.barre && !e.avant ? 'copié' : 'dernière fois'}<b>${esc(refAvant.rep)}</b>${esc(refAvant.poids)}${/^\d/.test(String(refAvant.poids || '').trim()) ? ' kg' : ''}</div>` : '';
-  const bats = o ? `<div class="bats ${o.action}"><div><div class="t">${o.action === 'monter' ? 'Objectif du jour' : o.action === 'signaler' ? 'Objectif · à surveiller' : 'Objectif du jour'}</div><div class="v">${esc(o.grand)}</div>${o.action !== 'garder' && o.note ? `<div class="note">${esc(o.note)}</div>` : ''}</div>${av}</div>`
-    : (av ? `<div class="bats"><div><div class="t">Objectif du jour</div><div class="v">Fais mieux qu'avant</div></div>${av}</div>` : '');
-  const avisCopie = e.barre ? `<div class="bandeau-copie" style="margin-top:10px"><b>Texte barré dans la V2.7</b><span>Trame copiée par Lucas (${esc(e.rep || '–')}${e.poids ? ' × ' + esc(e.poids) + ' kg' : ''}). En attente d'ajustement.</span></div>` : '';
+  const bats = lectureSeule ? '' : (o
+    ? `<div class="bats ${o.action}"><div><div class="t">${o.action === 'monter' ? 'Objectif du jour' : o.action === 'signaler' ? 'Objectif · à surveiller' : 'Objectif du jour'}</div><div class="v">${esc(o.grand)}</div>${o.action !== 'garder' && o.note ? `<div class="note">${esc(o.note)}</div>` : ''}</div>${av}</div>`
+    : (av ? `<div class="bats"><div><div class="t">Objectif du jour</div><div class="v">Fais mieux qu'avant</div></div>${av}</div>` : ''));
+  const avisCopie = e.barre ? `<div class="bandeau-copie" style="margin-top:10px"><b>${lectureSeule ? 'Aperçu lecture seule (texte barré)' : 'Saisie déverrouillée sur trame barrée'}</b><span>Trame copiée par Lucas (${esc(e.rep || '–')}${e.poids ? ' × ' + esc(e.poids) + ' kg' : ''}).</span></div>` : '';
   const kg = nombre(String(e.poids).split('/')[0]);
   const barre = kg && kg > 20 && BARRE.test(e.nom) && !PAS_BARRE.test(e.nom) ? dessinBarre(o?.action === 'monter' ? o.poids : kg) : '';
   const cibleReps = o?.reps || '';
-  $('#f-etape').textContent = 'Exercice ' + (pos + 1) + ' sur ' + T.length + (e.barre ? ' · copie barrée' : '');
+  $('#f-etape').textContent = 'Exercice ' + (pos + 1) + ' sur ' + T.length + (lectureSeule ? ' · aperçu copie' : '');
   $('#f-defile').innerHTML = `<h2 class="exo-titre">${esc(e.nom.replace(/^\+\s*/, ''))}</h2>
     <div>${e.set ? `<span class="pastille">${esc(e.set)} série${String(e.set).trim() === '1' ? '' : 's'}</span>` : ''}${e.rpe ? `<span class="pastille">effort ${esc(e.rpe)}/10</span>` : ''}${e.repos ? `<span class="pastille">repos ${esc(e.repos)}</span>` : ''}${e.objectif ? `<span class="pastille">${esc(e.objectif)}</span>` : ''}</div>
     ${avisCopie}${bats}${barre}
     <div class="series-tete"><span>#</span><span>Reps</span><span>Kg</span><span>✓</span></div>
     <div id="f-series"></div>
-    <button class="btn second mini ajout-serie" id="f-ajout">+ Ajouter une série</button>
-    <div class="champs-exo">
-      <div>
-        <div class="champ-entete"><label for="f-rpe">Effort /10</label><button type="button" class="aide-btn" id="f-aide-btn" aria-expanded="false" aria-controls="f-aide-effort" aria-label="Comprendre Effort sur 10">?</button></div>
-        <input id="f-rpe" inputmode="decimal" placeholder="ex. 8" value="${esc(e.rpe && !e.barre && fait(e.rep) ? e.rpe : '')}">
-      </div>
-      <div>
-        <div class="champ-entete"><label for="f-rem">Remarque</label></div>
-        <textarea id="f-rem" rows="1" placeholder="Réglage, sensations…">${esc(e.remarque)}</textarea>
-      </div>
-    </div>
-    <p class="aide-effort cache" id="f-aide-effort"><b>Effort /10</b> = combien de reps il te restait. <b>10</b> : plus une seule · <b>9</b> : encore 1 · <b>8</b> : encore 2 · <b>7</b> : encore 3.</p>
-    <div class="repere-repos">Repère : 2–3 min lourd · 60–90 s isolation</div>
+    ${lectureSeule
+      ? `<button type="button" class="btn second mini" id="f-deverrouiller" style="width:100%;margin-top:12px">Déverrouiller pour noter quand même</button>`
+      : `<button class="btn second mini ajout-serie" id="f-ajout">+ Ajouter une série</button>
+        <div class="champs-exo">
+          <div>
+            <div class="champ-entete"><label for="f-rpe">Effort /10</label><button type="button" class="aide-btn" id="f-aide-btn" aria-expanded="false" aria-controls="f-aide-effort" aria-label="Comprendre Effort sur 10">?</button></div>
+            <input id="f-rpe" inputmode="decimal" placeholder="ex. 8" value="${esc(e.rpe && !e.barre && fait(e.rep) ? e.rpe : '')}">
+          </div>
+          <div>
+            <div class="champ-entete"><label for="f-rem">Remarque</label></div>
+            <textarea id="f-rem" rows="1" placeholder="Réglage, sensations…">${esc(e.remarque)}</textarea>
+          </div>
+        </div>
+        <p class="aide-effort cache" id="f-aide-effort"><b>Effort /10</b> = combien de reps il te restait. <b>10</b> : plus une seule · <b>9</b> : encore 1 · <b>8</b> : encore 2 · <b>7</b> : encore 3.</p>
+        <div class="repere-repos">Repère : 2–3 min lourd · 60–90 s isolation</div>`}
     <div class="etat-envoi" id="f-etat"></div>`;
   dessinerSeriesExo(cibleReps, o);
-  $('#f-aide-btn').onclick = () => {
-    const el = $('#f-aide-effort'), b = $('#f-aide-btn'), ouv = el.classList.toggle('cache') === false;
-    b.setAttribute('aria-expanded', ouv ? 'true' : 'false');
-  };
-  $('#f-ajout').onclick = () => { const d = EXO.series[EXO.series.length - 1]; EXO.series.push({ rep: '?', poids: d ? d.poids : '', g: d ? d.g : 0, ok: false }); EXO.modifie = true; dessinerSeriesExo(cibleReps, o); };
-  ['#f-rpe', '#f-rem'].forEach(s => $(s).addEventListener('input', () => { EXO.modifie = true; }));
-  const suiv = T[pos + 1];
-  $('#f-suivant-t').textContent = suiv ? 'ENSUITE' : (S.a_venir ? 'FIN DE COPIE' : 'DERNIER EXERCICE');
-  $('#f-suivant-n').textContent = suiv ? suiv.e.nom.replace(/^\+\s*/, '') : (S.a_venir ? 'Fermer l\'aperçu' : 'Terminer la séance');
-  $('#f-suivant').onclick = () => { if (EXO && EXO.modifie) sauverExo(i); if (suiv) ouvrirExo(suiv.i); else { fermerFeuille(); if (!S.a_venir) ouvrirBilan(); } };
-  EXO.cleRepos = 'repos_' + e.nom.replace(/^\+\s*/, '').toLowerCase();
-  EXO.repos = lire(EXO.cleRepos) || repEnSec(e.repos);
-  majRepos();
-  $('#f-repos').onclick = () => finRepos > Date.now() ? arreterRepos() : lancerRepos();
+  if (lectureSeule) {
+    $('#f-deverrouiller').onclick = () => ouvrirExo(i, true);
+  } else {
+    $('#f-aide-btn').onclick = () => {
+      const el = $('#f-aide-effort'), b = $('#f-aide-btn'), ouv = el.classList.toggle('cache') === false;
+      b.setAttribute('aria-expanded', ouv ? 'true' : 'false');
+    };
+    $('#f-ajout').onclick = () => { const d = EXO.series[EXO.series.length - 1]; EXO.series.push({ rep: '?', poids: d ? d.poids : '', g: d ? d.g : 0, ok: false }); EXO.modifie = true; dessinerSeriesExo(cibleReps, o); };
+    ['#f-rpe', '#f-rem'].forEach(s => $(s).addEventListener('input', () => { EXO.modifie = true; }));
+    const suiv = T[pos + 1];
+    $('#f-suivant-t').textContent = suiv ? 'Ensuite' : (S.a_venir ? 'Fin de copie' : 'Dernier exercice');
+    $('#f-suivant-n').textContent = suiv ? suiv.e.nom.replace(/^\+\s*/, '') : (S.a_venir ? 'Fermer l\'aperçu' : 'Terminer la séance');
+    $('#f-suivant').onclick = () => { if (EXO && EXO.modifie) sauverExo(i); if (suiv) ouvrirExo(suiv.i); else { fermerFeuille(); if (!S.a_venir) ouvrirBilan(); } };
+    EXO.cleRepos = 'repos_' + e.nom.replace(/^\+\s*/, '').toLowerCase();
+    EXO.repos = lire(EXO.cleRepos) || repEnSec(e.repos);
+    majRepos();
+    $('#f-repos').onclick = () => finRepos > Date.now() ? arreterRepos() : lancerRepos();
+  }
   $('#f-defile').scrollTop = 0;
   ouvrirFeuille();
 }
 
 function dessinerSeriesExo(cibleReps, o) {
   const e = SEANCE.exercices[EXO.i];
+  const lect = !!EXO.lectureSeule;
   const srcAvant = e.avant || (e.barre && e.rep ? { rep: e.rep, poids: e.poids } : null);
   const avant = srcAvant ? lireSeries(srcAvant.rep, srcAvant.poids, e.set) : [];
   $('#f-series').innerHTML = EXO.series.map((x, k) => {
     const ph = cibleReps || repsDe(avant[k]?.rep) || '';
     const pd = x.poids || (o?.action === 'monter' ? fr(o.poids, 2) : '');
-    return `<div class="serie ${x.ok ? 'faite' : ''}" data-k="${k}"><div class="num">${k + 1}</div>
-      <input class="in-rep" inputmode="numeric" enterkeyhint="done" aria-label="Reps de la série ${k + 1}" placeholder="${esc(ph)}" value="${x.rep === '?' ? '' : esc(x.rep)}">
-      <input class="in-kg" inputmode="decimal" enterkeyhint="done" aria-label="Kilos de la série ${k + 1}" value="${esc(pd)}">
-      <button class="valider" aria-label="Valider la série ${k + 1}">✓</button></div>`;
+    return `<div class="serie ${lect ? 'lecture' : (x.ok ? 'faite' : '')}" data-k="${k}"><div class="num">${k + 1}</div>
+      <input class="in-rep" inputmode="numeric" enterkeyhint="done" ${lect ? 'disabled' : ''} aria-label="Reps de la série ${k + 1}" placeholder="${esc(ph)}" value="${x.rep === '?' ? '' : esc(x.rep)}">
+      <input class="in-kg" inputmode="decimal" enterkeyhint="done" ${lect ? 'disabled' : ''} aria-label="Kilos de la série ${k + 1}" value="${esc(pd)}">
+      <button class="valider" ${lect ? 'disabled' : ''} aria-label="Valider la série ${k + 1}">✓</button></div>`;
   }).join('');
+  if (lect) return;
   $$('#f-series .serie').forEach(l => {
     const k = +l.dataset.k, x = EXO.series[k];
     l.querySelector('.in-rep').addEventListener('input', ev => { x.rep = ev.target.value.trim() || '?'; EXO.modifie = true; });
@@ -674,7 +740,7 @@ function ajusterRepos(d) {
   EXO.repos = Math.min(600, Math.max(30, (EXO.repos || 120) + d)); garder(EXO.cleRepos, EXO.repos); majRepos();
   toast('Repos réglé à ' + Math.floor(EXO.repos / 60) + ':' + String(EXO.repos % 60).padStart(2, '0'));
 }
-$$('#f-ajuste button').forEach(b => b.onclick = () => ajusterRepos(+b.dataset.d));
+$$('#f-ajuste .aj-btn').forEach(b => b.onclick = () => ajusterRepos(+b.dataset.d));
 function arreterRepos() { finRepos = 0; clearInterval(minuteur); majRepos(); }
 function majRepos() {
   const b = $('#f-repos'), v = $('#f-repos-v'), reste = Math.ceil((finRepos - Date.now()) / 1000);
@@ -811,7 +877,7 @@ function dessinerBilanPhysique() {
     $('#b-bp-premier').onclick = () => ouvrirNouveauBilan('mens');
     return;
   }
-  const der = bp.bilans[bp.bilans.length - 1], ech = bp.echeance;
+  const der = bp.bilans[bp.bilans.length - 1], prev = bp.bilans.length >= 2 ? bp.bilans[bp.bilans.length - 2] : null, ech = bp.echeance;
   $('#p-bilan-date').textContent = 'dernier ' + court(der.date);
   const semCad = Math.round((ech.cadence_jours || 35) / 7);
   const prochTxt = ech.statut === 'a_faire' ? 'Bilan à faire maintenant' : `Prochain bilan : ${court(ech.prochain_date)}`;
@@ -819,15 +885,21 @@ function dessinerBilanPhysique() {
   const sousTxt = ech.statut === 'a_faire'
     ? `Dernier il y a ${ech.jours_ecoules} j · rythme conseillé ${semCad} sem.`
     : `Dans ${ech.jours_restants} j · rythme ${semCad} sem.${ech.alerte_active ? ' (contrôle rapproché)' : ''}`;
+  const bfEnt = der.bf_rfm_entier ?? (der.bf_rfm != null ? Math.round(der.bf_rfm) : null);
+  const bfPrev = prev ? (prev.bf_rfm_entier ?? (prev.bf_rfm != null ? Math.round(prev.bf_rfm) : null)) : null;
+  const bfDiff = bfEnt != null && bfPrev != null ? bfEnt - bfPrev : null;
+  const bfSous = bfDiff == null || bfDiff === 0 ? 'RFM · stable' : `RFM · ${bfDiff > 0 ? '+' : '−'}${Math.abs(bfDiff)} pt`;
+  const noteEau = R?.assiette?.eau_veille || R?.assiette?.note_creatine || '';
   box.innerHTML = `<div class="bilan-tete">
       <div><div class="bilan-proch">${esc(prochTxt)}</div><div class="bilan-sous ${sousCls}">${esc(sousTxt)}</div></div>
       <button type="button" class="info-btn" id="b-info-bilan" aria-label="Règles de bilan et méthode IA">ⓘ</button>
     </div>
     <div class="bilan-rep3">
-      <div class="bilan-tuile"><span class="k">Taille / Haut.</span><span class="v">${der.whtr != null ? fr(der.whtr, 2) : '–'}</span><span class="s">sain &lt; 0,44</span></div>
+      <div class="bilan-tuile"><span class="k">Taille / Haut.</span><span class="v">${der.whtr != null ? fr(der.whtr, 2) : '–'}</span><span class="s">≤ 0,45 · &lt; 0,50</span></div>
       <div class="bilan-tuile"><span class="k">V-Taper</span><span class="v">${der.vtaper != null ? fr(der.vtaper, 2) : '–'}</span><span class="s">épaules / taille</span></div>
-      <div class="bilan-tuile"><span class="k">Gras estimé</span><span class="v">${der.bf_rfm != null ? '~' + fr(der.bf_rfm, 1) + '%' : '–'}</span><span class="s">RFM · nombril</span></div>
+      <div class="bilan-tuile"><span class="k">Gras estimé</span><span class="v">${bfEnt != null ? '≈ ' + bfEnt + ' %' : '–'}</span><span class="s">${esc(bfSous)}</span></div>
     </div>
+    ${noteEau ? `<div class="eau-note"><b>Contexte eau / glycogène</b> · ${esc(noteEau)}</div>` : ''}
     <div class="bilan-pied">
       <button type="button" class="btn second mini" id="b-bp-mens">+ Mensurations</button>
       <button type="button" class="btn second mini" id="b-bp-photos">+ Photos (3 vues)</button>
@@ -841,25 +913,19 @@ function ouvrirGuideBilan() {
   const bp = bilanPhysique(), ech = bp?.echeance, der = bp?.bilans?.slice(-1)[0];
   EXO = null;
   $('#f-etape').textContent = 'Méthode · Bilans & Photos IA';
-  $('#f-defile').innerHTML = `<h2 class="exo-titre">Comment réussir et lire tes bilans</h2>
+  $('#f-defile').innerHTML = `<h2 class="exo-titre">Réussir et lire tes bilans</h2>
     <div class="carte">
-      <h3>Quand faire un bilan ?</h3>
-      <p class="petit" style="margin-top:6px">${esc(ech?.raison || 'Toutes les 5 semaines en prise de masse, 3 semaines en sèche.')} Un mètre ruban a une marge d'erreur naturelle de <b>±0,5 à 0,8 cm</b> : mesurer chaque semaine ne lit que l'eau et le transit.</p>
-      <p class="petit" style="margin-top:6px"><b>Règle Denis en cas de hausse</b> : si la taille prend +1,5 cm sur un seul bilan alors que la force monte, on ne coupe pas les calories tout de suite — on refait un contrôle à 3 semaines.</p>
+      <h3>1. Quand mesurer ?</h3>
+      <p class="petit" style="margin-top:6px">${esc(ech?.raison || 'Toutes les 5 semaines en prise de masse, 3 semaines en sèche.')} Un mètre ruban a un bruit naturel de <b>±0,5 à 0,8 cm</b> : si la taille monte sur un seul bilan alors que la force progresse, on recontrôle à 3 semaines avant de couper les calories.</p>
     </div>
     <div class="carte">
-      <h3>Protocole officiel mètre ruban</h3>
-      <p class="petit" style="margin-top:6px">Le matin <b>à jeun après passage aux toilettes</b>, à froid (zéro congestion).</p>
-      <p class="petit" style="margin-top:6px"><b>2 seules mesures contractées</b> : <b>Bras</b> (levé parallèle au sol, biceps contracté au pic) et <b>Avant-bras</b> (bras tendu, poing serré).</p>
-      <p class="petit" style="margin-top:6px"><b>7 mesures relâchées</b> : <b>Taille au nombril</b> (sans rentrer le ventre), Hanches (plus large de face), Poitrine (ligne tétons sans gonfler), Épaules (sous clavicules, bras le long), Cuisses (5 cm sous pli fessier), Mollets (talon posé), Cou (sous pomme d'Adam).</p>
+      <h3>2. Protocole mètre ruban (côté droit)</h3>
+      <p class="petit" style="margin-top:6px">À jeun après toilettes, à froid. Mesure toujours les membres du <b>côté droit</b>.</p>
+      <p class="petit" style="margin-top:6px"><b>2 mesures contractées</b> : <b>Bras droit</b> (levé parallèle au sol, biceps contracté) et <b>Avant-bras droit</b> (tendu, poing serré). Les <b>7 autres relâchées</b>, dont la <b>Taille au nombril</b> sans rentrer le ventre.</p>
     </div>
     <div class="carte">
-      <h3>Pourquoi le gras est calculé en RFM (et pas US Navy) ?</h3>
-      <p class="petit" style="margin-top:6px">Ton cou a gagné du muscle avec le renforcement cervical${der?.cou ? ` (<b>${fr(der.cou, 1)} cm</b>)` : ''}. Dans la formule militaire US Navy, un cou épais fait croire à tort que tu es ${der?.biais_cou_navy ? `<b>${fr(der.biais_cou_navy, 1)} points plus sec</b>` : 'beaucoup plus sec'} que la réalité. La formule médicale <b>RFM</b> (hauteur / tour de nombril) n'a aucun biais lié au cou.</p>
-    </div>
-    <div class="carte">
-      <h3>Recalage photo IA sans déformer</h3>
-      <p class="petit" style="margin-top:6px">Même dans la même pièce, tu es parfois 15 cm plus près ou décalé sur le côté. L'appli repère le centre de tes <b>épaules</b> et de tes <b>hanches</b>, aligne ta colonne à la même taille et égalise la lumière du torse — <b>sans jamais étirer l'image en largeur</b> : chaque millimètre gagné aux épaules ou perdu à la taille reste 100 % réel.</p>
+      <h3>3. Gras RFM &amp; Recalage IA</h3>
+      <p class="petit" style="margin-top:6px">Ton cou musclé${der?.cou ? ` (${fr(der.cou, 1)} cm)` : ''} fausse la formule US Navy : Naab utilise l'indice médical <b>RFM</b> (hauteur / nombril, arrondi à l'entier) et recale tes photos sur ton axe épaules ↔ hanches <b>sans jamais déformer ta largeur</b>.</p>
     </div>`;
   configurerPiedFeuille('action', { texte: 'Compris', second: true, action: fermerFeuille });
   $('#f-defile').scrollTop = 0;
@@ -941,18 +1007,20 @@ function ouvrirDetailExo(k) {
 }
 
 function lisser(l, a = .25) { let v = null; return l.map(([x, y]) => { v = v == null ? y : v + a * (y - v); return [x, v]; }); }
-// 4 mensurations clés d'abord (Taille, Bras, Poitrine, Cuisses), puis le reste pliable — avec guide Denis en 1 ligne
+// 4 mensurations clés d'abord sur la carte Mensurations, et ordre anatomique de haut en bas pour la saisie
 const TOURS = [
   ['taille', 'Taille', -1, 'Au nombril, ventre relâché (sans rentrer)'],
-  ['bras', 'Bras', 1, 'Bras levé parallèle au sol, biceps contracté'],
+  ['bras', 'Bras (droit)', 1, 'Côté droit, levé parallèle au sol, biceps contracté'],
   ['poitrine', 'Poitrine', 1, 'Ligne des tétons, sans gonfler les poumons'],
-  ['cuisses', 'Cuisses', 1, '5 cm sous le pli fessier, debout relâché'],
+  ['cuisses', 'Cuisse (droite)', 1, 'Côté droit, 5 cm sous le pli fessier, relâché'],
   ['epaules', 'Épaules', 1, 'Sous les clavicules, bras le long du corps'],
   ['hanches', 'Hanches', 1, 'Point le plus large vu de face, relâché'],
-  ['avant_bras', 'Avant-bras', 1, 'Bras tendu, poing serré (contracté)'],
-  ['mollets', 'Mollets', 1, 'Debout talon posé au sol, relâché'],
+  ['avant_bras', 'Avant-bras (droit)', 1, 'Côté droit, bras tendu, poing serré (contracté)'],
+  ['mollets', 'Mollet (droit)', 1, 'Côté droit, debout talon posé au sol'],
   ['cou', 'Cou', 1, 'Juste sous la pomme d\'Adam, relâché']
 ];
+const ORDRE_SAISIE_TOURS = ['cou', 'epaules', 'poitrine', 'bras', 'avant_bras', 'taille', 'hanches', 'cuisses', 'mollets']
+  .map(cleT => TOURS.find(x => x[0] === cleT));
 function dessinerTours() {
   const M = (R?.mensurations || []).filter(m => m.date <= AUJ);
   if (!M.length) { $('#p-tours').innerHTML = '<p class="petit">Pas encore de mensurations.</p>'; return; }
@@ -1092,6 +1160,8 @@ function texteOptiqueEntre(dA, dB, vue) {
     const ecX = Math.round(Math.abs((mB.centre_epaules?.[0] || 0.5) - (mA.centre_epaules?.[0] || 0.5)) * 100);
     if (ecEch >= 4 || ecX >= 3) noteRecal = ` · distance recalée (${Math.max(ecEch, ecX)} %)`;
   }
+  const memeMethode = (mA.methode_silhouette || 'vision') === (mB.methode_silhouette || 'vision');
+  if (!memeMethode) return { ligne: noteRecal ? noteRecal.replace(/^\s*·\s*/, '') : '', deltaPct: null };
   if (vue === 'profil' && mA.ratio_ventre_poitrine && mB.ratio_ventre_poitrine) {
     const pct = Math.round((mB.ratio_ventre_poitrine / mA.ratio_ventre_poitrine - 1) * 100);
     const sens = pct <= -2 ? 'ventre plus plat' : pct >= 3 ? 'ventre plus plein' : 'profil stable';
@@ -1110,7 +1180,10 @@ function diagnostiquerEntreDates(dA, dB, vue) {
   if (!dA || !dB || dA === dB) return { ton: '', titre: 'Choisis deux dates différentes', resume: 'Sélectionne un bilan de départ à gauche et un bilan plus récent à droite.', action: '' };
   const [d1, d2] = dA < dB ? [dA, dB] : [dB, dA];
   const jours = ecartJours(d1, d2);
-  const b1 = bilanProcheDe(d1), b2 = bilanProcheDe(d2);
+  let b1 = bilanProcheDe(d1), b2 = bilanProcheDe(d2);
+  if (b1 && b2 && b1.date === b2.date) {
+    if (Math.abs(ecartJours(b1.date, d1)) <= Math.abs(ecartJours(b2.date, d2))) b2 = null; else b1 = null;
+  }
   const dForce = deltaForceEntre(d1, d2);
   const opt = texteOptiqueEntre(d1, d2, vue);
   const phase = R?.phase || 'prise';
@@ -1121,7 +1194,7 @@ function diagnostiquerEntreDates(dA, dB, vue) {
       ton: '',
       titre: `Écart court (${jours} j) : sous le seuil de bruit`,
       resume: 'Sur moins de 2 semaines, le mètre ruban et la silhouette varient surtout avec l\'eau, le sel et le glycogène.',
-      action: 'Utilise le bouton « −2 mois » ou « Début PDM » pour juger ton vrai changement musculaire.'
+      action: 'Utilise le bouton « −2 mois » ou « Début » pour juger ton vrai changement musculaire.'
     };
   }
   const dpLisse = b1?.poids_lisse != null && b2?.poids_lisse != null ? Math.round((b2.poids_lisse - b1.poids_lisse) * 100) / 100 : null;
@@ -1146,14 +1219,14 @@ function diagnostiquerEntreDates(dA, dB, vue) {
     }
     return { ton: '', titre: 'Suivi de sèche', resume: `Sur ${jours} jours : ${dpLisse != null ? `poids ${signe(dpLisse)} kg` : 'évolution modérée'}${dTaille != null ? `, taille ${signe(dTaille)} cm` : ''}${txtForce}.`, action: 'Garde les protéines hautes et maintiens tes charges lourdes.' };
   }
-  if (aPlat && (dTaille == null || dTaille <= 0.3) && baisses.length >= 1 && (dForce == null || dForce >= -1)) {
-    return { ton: '', titre: 'Bilan pris « à plat » (glycogène bas, muscle intact)', resume: `Pesée du matin (${kg1(b2.poids_brut)} kg) sous ta tendance (${kg1(b2.poids_lisse)} kg) avec taille tenue et force intacte${txtForce}.`, action: 'Aucun muscle perdu : mange bien ta cible calorique quotidienne.' };
+  if (aPlat && (dTaille == null || dTaille <= 0.3) && baisses.length >= 1 && dForce != null && dForce >= -1) {
+    return { ton: '', titre: 'Bilan pris « à plat » (glycogène bas, muscle intact)', resume: `Pesée du matin (${kg1(b2.poids_brut)} kg) sous ta tendance (${kg1(b2.poids_lisse)} kg) avec taille tenue et force maintenue${txtForce}.`, action: 'Aucun muscle perdu : mange bien ta cible calorique quotidienne.' };
   }
-  if ((dTaille != null && dTaille <= 0.8) && (gains.length >= 2 || (dpLisse != null && dpLisse >= 1.0 && (dForce || 0) > 2) || (opt.deltaPct != null && opt.deltaPct >= 6))) {
+  if ((dTaille != null && dTaille <= 0.8) && (gains.length >= 2 || (dpLisse != null && dpLisse >= 1.0 && (dForce || 0) > 2))) {
     return { ton: 'bon', titre: 'Prise de muscle ultra-propre', resume: `${dpLisse != null ? `Poids lissé ${signe(dpLisse)} kg, ` : ''}taille tenue (${dTaille != null ? signe(dTaille) + ' cm' : 'stable'})${gains.length ? `, +${gains.length} zones au ruban` : ''}${txtForce}${txtOpt}.`, action: 'Continue exactement sur cette lancée : le surplus construit du muscle sec.' };
   }
-  if (dpLisse != null && Math.abs(dpLisse) <= 0.45 && ((dTaille != null && dTaille <= -0.8) || (opt.deltaPct != null && opt.deltaPct >= 4)) && (dForce || 0) >= 2) {
-    return { ton: 'bon', titre: 'Recomposition corporelle (plus sec et plus fort)', resume: `Poids stable (${signe(dpLisse)} kg) pendant que la taille perd ${dTaille != null ? signe(dTaille) + ' cm' : 'du tour'}${txtForce}${txtOpt}.`, action: R?.energie?.decision === 'manger_la_cible' ? 'Atteins bien ta cible calorique chaque jour pour continuer à construire.' : 'Garde ta cible actuelle (ou +100 kcal/j si tu veux relancer la montée du poids).' };
+  if (dpLisse != null && Math.abs(dpLisse) <= 0.45 && (dTaille != null && dTaille <= -0.8) && (dForce || 0) >= 2) {
+    return { ton: 'bon', titre: 'Recomposition corporelle (plus sec et plus fort)', resume: `Poids stable (${signe(dpLisse)} kg) pendant que la taille perd ${signe(dTaille)} cm${txtForce}${txtOpt}.`, action: R?.energie?.decision === 'manger_la_cible' ? 'Atteins bien ta cible calorique chaque jour pour continuer à construire.' : 'Garde ta cible actuelle (ou +100 kcal/j si tu veux relancer la montée du poids).' };
   }
   if (dTaille != null && dTaille >= 1.5 && (gains.length >= 1 || (dForce || 0) >= 2)) {
     return { ton: '', titre: 'Vigilance tour de taille (à recontrôler à 3 sem.)', resume: `Taille ${signe(dTaille)} cm mais la force et les muscles montent${txtForce} (possible eau digestive ou sel).`, action: 'Règle Denis : ne coupe pas les calories sur un seul bilan — refais un point dans 21 jours.' };
@@ -1234,11 +1307,13 @@ async function rafraichirScenePhotos() {
   const monId = ++photoRenduId;
   const dA = phAvant, dB = phApres, vue = vueP;
   const verd = diagnostiquerEntreDates(dA, dB, vue);
+  const noteContexte = (Math.abs(ecartJours(dB, AUJ)) <= 3 && R?.assiette?.eau_veille) || R?.assiette?.note_creatine || '';
   if (verdEl) {
     verdEl.innerHTML = `<div class="verdict-ia ${verd.ton}">
-      <div class="v-tete"><span>Verdict IA croisé · ${esc(court(dA))} → ${esc(court(dB))}</span><span>${ecartJours(dA, dB)} j</span></div>
+      <div class="v-tete"><span>Verdict IA croisé · ${esc(court(dA))} → ${esc(court(dB))}</span><span>${Math.abs(ecartJours(dA, dB))} j</span></div>
       <div class="v-titre">${esc(verd.titre)}</div>
       <div class="v-resume">${esc(verd.resume)}</div>
+      ${noteContexte ? `<div class="v-resume" style="margin-top:4px"><i>Contexte : ${esc(noteContexte)}</i></div>` : ''}
       ${verd.action ? `<div class="v-action">→ ${esc(verd.action)}</div>` : ''}
     </div>`;
   }
@@ -1328,8 +1403,9 @@ async function rafraichirScenePhotos() {
 // =====================================================================================
 // FEUILLE « NOUVEAU BILAN » : 9 mensurations DieteLog + Caméra fantôme + Pose IA locale
 // =====================================================================================
-let nbOnglet = 'mens', nbDate = AUJ, nbVue = 'face', nbCapture = null;
+let nbOnglet = 'mens', nbDate = AUJ, nbVue = 'face', nbCapture = null, camSeq = 0;
 function arreterCameraBilan() {
+  camSeq++;
   clearInterval(minuteurCam); minuteurCam = null;
   if (fluxBilan) { fluxBilan.getTracks().forEach(t => t.stop()); fluxBilan = null; }
 }
@@ -1349,6 +1425,7 @@ function dessinerFeuilleNouveauBilan() {
   const M = R?.mensurations || [];
   const existant = M.find(m => m.date === nbDate) || null;
   const prec = [...M].reverse().find(m => m.date < nbDate) || M[M.length - 1] || null;
+  const seuils = bilanPhysique()?.seuils_bruit || { taille: 0.8, hanches: 0.8, epaules: 1.0, poitrine: 1.0, bras: 0.5, avant_bras: 0.5, cuisses: 1.0, mollets: 0.5, cou: 0.5 };
 
   const enteteOnglets = `<div class="segments" id="nb-tabs" style="margin-top:4px">
     <button type="button" data-t="mens" class="${nbOnglet === 'mens' ? 'actif' : ''}">Mensurations (9)</button>
@@ -1357,21 +1434,22 @@ function dessinerFeuilleNouveauBilan() {
 
   if (nbOnglet === 'mens') {
     $('#f-defile').innerHTML = `${enteteOnglets}
-      <p class="petit" style="margin-top:10px">À jeun après toilettes, à froid. <b>Bras et avant-bras contractés</b>, les 7 autres relâchés (taille <b>au nombril</b>).</p>
+      <p class="petit" style="margin-top:10px">De haut en bas, à jeun à froid. <b>Bras et avant-bras droits contractés</b>, les 7 autres relâchés (taille <b>au nombril</b>).</p>
       <div class="nb-grille">
         <div class="nb-champ pleine">
           <label for="nb-date"><span>Date du bilan</span><small>onglet BILAN DieteLog</small></label>
-          <input type="date" id="nb-date" value="${esc(nbDate)}" style="font-size:16px;padding:0 10px">
+          <input type="date" id="nb-date" max="${esc(AUJ)}" value="${esc(nbDate)}" style="font-size:16px;padding:0 10px">
         </div>
-        ${TOURS.map(([k, nom, , aide]) => {
+        ${ORDRE_SAISIE_TOURS.map(([k, nom, , aide], idx) => {
           const vEx = existant?.[k] != null ? String(existant[k]).replace('.', ',') : '';
           const vPr = prec?.[k] != null ? fr(prec[k], 1) : '';
+          const derCh = idx === ORDRE_SAISIE_TOURS.length - 1;
           return `<div class="nb-champ">
             <div>
               <label for="nb-m-${k}"><span>${esc(nom)}</span>${vPr ? `<small>dern. ${vPr}</small>` : ''}</label>
               <div class="nb-aide">${esc(aide)}</div>
             </div>
-            <input id="nb-m-${k}" data-k="${k}" inputmode="decimal" placeholder="${vPr || 'cm'}" value="${esc(vEx)}">
+            <input id="nb-m-${k}" data-k="${k}" inputmode="decimal" enterkeyhint="${derCh ? 'done' : 'next'}" placeholder="—" value="${esc(vEx)}">
             <div class="nb-alerte cache" id="nb-al-${k}"></div>
           </div>`;
         }).join('')}
@@ -1379,12 +1457,20 @@ function dessinerFeuilleNouveauBilan() {
 
     $$('#nb-tabs button').forEach(b => b.onclick = () => { nbOnglet = b.dataset.t; arreterCameraBilan(); dessinerFeuilleNouveauBilan(); });
     $('#nb-date').onchange = e => { if (e.target.value) { nbDate = e.target.value; dessinerFeuilleNouveauBilan(); } };
-    $$('#f-defile input[data-k]').forEach(inp => {
+    const champs = $$('#f-defile input[data-k]');
+    champs.forEach((inp, idx) => {
+      inp.addEventListener('keydown', ev => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          if (champs[idx + 1]) champs[idx + 1].focus(); else inp.blur();
+        }
+      });
       inp.addEventListener('input', () => {
         const k = inp.dataset.k, v = nombre(inp.value), al = $('#nb-al-' + k);
         if (v == null || !prec || prec[k] == null) { al.classList.add('cache'); return; }
         const diff = Math.round((v - prec[k]) * 10) / 10;
-        if (Math.abs(diff) >= 2.5 && Math.abs(ecartJours(prec.date, nbDate)) <= 60) {
+        const seuilAlerte = Math.max(1.5, (seuils[k] || 0.6) * 3);
+        if (Math.abs(diff) >= seuilAlerte && Math.abs(ecartJours(prec.date, nbDate)) <= 60) {
           al.textContent = `⚠ ${signe(diff)} cm vs ${court(prec.date)} : revérifie le placement du ruban.`;
           al.classList.remove('cache');
         } else al.classList.add('cache');
@@ -1399,7 +1485,7 @@ function dessinerFeuilleNouveauBilan() {
   $('#f-defile').innerHTML = `${enteteOnglets}
     <div class="nb-champ pleine" style="margin-top:10px">
       <label for="nbp-date"><span>Date des photos</span><small>Google Drive · Naab</small></label>
-      <input type="date" id="nbp-date" value="${esc(nbDate)}" style="font-size:16px;padding:0 10px;margin-top:5px">
+      <input type="date" id="nbp-date" max="${esc(AUJ)}" value="${esc(nbDate)}" style="font-size:16px;padding:0 10px;margin-top:5px">
     </div>
     <div class="ph-etat-trois" id="nbp-vues">
       ${[['face', 'Face'], ['dos', 'Dos'], ['profil', 'Profil']].map(([v, lib]) => `<button type="button" class="ph-slot ${nbVue === v ? 'actif' : ''} ${aPhoto(v) ? 'ok' : ''}" data-v="${v}">${lib}<i>${aPhoto(v) ? '✓ enregistrée' : 'à prendre'}</i></button>`).join('')}
@@ -1418,13 +1504,14 @@ function dessinerFeuilleNouveauBilan() {
   $('#nbp-cam').onclick = ouvrirCameraFantome;
   $('#nbp-file').onchange = e => { if (e.target.files?.[0]) traiterFichierPhotoBilan(e.target.files[0]); };
 
-  configurerPiedFeuille('action', { texte: 'Fermer', second: true, action: fermerFeuille });
+  configurerPiedFeuille('aucun');
 }
 
 async function enregistrerNouveauBilan() {
+  if (nbDate > AUJ) { toast('La date du bilan ne peut pas être dans le futur'); return; }
   const payload = { date: nbDate };
   let nbSaisis = 0;
-  for (const [k, nom] of TOURS) {
+  for (const [k, nom] of ORDRE_SAISIE_TOURS) {
     const brut = $('#nb-m-' + k)?.value.trim();
     if (!brut) continue;
     const v = nombre(brut);
@@ -1455,10 +1542,12 @@ async function enregistrerNouveauBilan() {
 
 async function ouvrirCameraFantome() {
   arreterCameraBilan();
+  const monSession = camSeq;
   const zone = $('#nbp-zone'); if (!zone) return;
   const dates = (R?.photos || []).filter(d => d < nbDate);
   const derD = dates.length ? dates[dates.length - 1] : (R?.photos || []).slice(-1)[0];
   const urlFantome = derD ? await photoUrl(`bilan-${derD}-${nbVue}.jpg`) : null;
+  if (monSession !== camSeq || !feuilleOuverte || nbOnglet !== 'photos' || !$('#nbp-zone')) return;
 
   zone.innerHTML = `<div class="cam-cadre">
       <video id="cam-vid" playsinline muted class="${cameraAvant ? 'miroir' : ''}"></video>
@@ -1481,19 +1570,26 @@ async function ouvrirCameraFantome() {
   $('#cam-flip').onclick = () => { cameraAvant = !cameraAvant; ouvrirCameraFantome(); };
 
   try {
-    fluxBilan = await navigator.mediaDevices.getUserMedia({ video: { facingMode: cameraAvant ? 'user' : 'environment', width: { ideal: 1080 }, height: { ideal: 1800 } }, audio: false });
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: cameraAvant ? 'user' : 'environment', width: { ideal: 1080 }, height: { ideal: 1800 } }, audio: false });
+    if (monSession !== camSeq || !feuilleOuverte || nbOnglet !== 'photos' || !$('#cam-vid')) {
+      stream.getTracks().forEach(t => t.stop());
+      return;
+    }
+    fluxBilan = stream;
     const v = $('#cam-vid'); v.srcObject = fluxBilan; await v.play();
   } catch (e) {
-    zone.innerHTML = `<p class="msg err">Caméra non disponible (${esc(e.message)}). Utilise « Choisir une photo ».</p>`;
+    if (monSession === camSeq && $('#nbp-zone')) zone.innerHTML = `<p class="msg err">Caméra non disponible (${esc(e.message)}). Utilise « Choisir une photo ».</p>`;
     return;
   }
 
   const lancerCompte = sec => {
     try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) { }
     let reste = sec;
-    const cEl = $('#cam-compte'); cEl.textContent = String(reste); cEl.classList.remove('cache');
+    const cEl = $('#cam-compte'); if (!cEl) return;
+    cEl.textContent = String(reste); cEl.classList.remove('cache');
     clearInterval(minuteurCam);
     minuteurCam = setInterval(() => {
+      if (monSession !== camSeq || !feuilleOuverte) { clearInterval(minuteurCam); minuteurCam = null; return; }
       reste--;
       if (reste > 0) {
         cEl.textContent = String(reste);
@@ -1542,7 +1638,7 @@ async function chargerDetecteurPose() {
       const wasm = await vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
       return await vision.PoseLandmarker.createFromOptions(wasm, {
         baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task' },
-        runningMode: 'IMAGE', numPoses: 1
+        runningMode: 'IMAGE', numPoses: 1, outputSegmentationMasks: true
       });
     } catch (e) { return null; }
   })();
@@ -1563,6 +1659,7 @@ async function analyserPhotoLocale(cv, vue) {
     return n ? Math.round((s / n) * 10) / 10 : 110;
   };
   let ep = [0.5, 0.25], ha = [0.5, 0.50], repere = {}, detecte = false;
+  let masqueSil = null, mw = 0, mh = 0;
   const det = await chargerDetecteurPose();
   if (det) {
     try {
@@ -1573,43 +1670,74 @@ async function analyserPhotoLocale(cv, vue) {
         repere = { epaule_g: [lm[11].x, lm[11].y], epaule_d: [lm[12].x, lm[12].y], hanche_g: [lm[23].x, lm[23].y], hanche_d: [lm[24].x, lm[24].y] };
         detecte = true;
       }
+      const msk = r?.segmentationMasks?.[0];
+      if (msk && typeof msk.getAsFloat32Array === 'function') {
+        mw = msk.width || W; mh = msk.height || H;
+        masqueSil = new Float32Array(msk.getAsFloat32Array());
+        msk.close?.();
+      }
     } catch (e) { }
   }
   const tronc = Math.round(Math.hypot(ha[0] - ep[0], ha[1] - ep[1]) * 10000) / 10000;
   const lumaTorse = lumaRect(ep[0] - 0.10, ep[1] + 0.02, ep[0] + 0.10, ha[1] - 0.02);
   const lumaFond = Math.round(((lumaRect(0.03, 0.05, 0.16, 0.35) + lumaRect(0.84, 0.05, 0.97, 0.35)) / 2) * 10) / 10;
   const meta = { largeur_px: W, hauteur_px: H, centre_epaules: ep, centre_hanches: ha, hauteur_tronc: tronc, luma_torse: lumaTorse, luma_fond: lumaFond, repere, detecte_ia: detecte };
-  if (vue !== 'profil' && repere.epaule_g && repere.epaule_d && repere.hanche_g && repere.hanche_d) {
-    const wEp = Math.hypot(repere.epaule_g[0] - repere.epaule_d[0], repere.epaule_g[1] - repere.epaule_d[1]) * 1.28;
-    const wTa = Math.hypot(repere.hanche_g[0] - repere.hanche_d[0], repere.hanche_g[1] - repere.hanche_d[1]) * 1.12;
-    if (wTa > 0.05) {
-      meta.largeur_epaules = Math.round(wEp * 1000) / 1000;
-      meta.largeur_taille = Math.round(wTa * 1000) / 1000;
-      meta.ratio_vtaper = Math.round((wEp / wTa) * 1000) / 1000;
-      if (vue === 'dos') meta.ratio_dorsaux_taille = Math.round((wEp * 1.04 / wTa) * 1000) / 1000;
+
+  // Mesure réelle de la silhouette via masque de segmentation uniquement (zéro coefficient inventé sur les os)
+  if (masqueSil && mw > 30 && mh > 30 && tronc >= 0.10) {
+    const largeurMasqueY = (yFrac, demiMax) => {
+      const y = Math.max(0, Math.min(mh - 1, Math.round(yFrac * mh)));
+      const cx = Math.max(0, Math.min(mw - 1, Math.round(ep[0] * mw)));
+      const lim = Math.round((demiMax || 0.36) * mw);
+      let gX = cx, dX = cx;
+      for (let x = cx; x >= Math.max(0, cx - lim); x--) { if (masqueSil[y * mw + x] >= 0.5) gX = x; else if (cx - x > 8) break; }
+      for (let x = cx; x <= Math.min(mw - 1, cx + lim); x++) { if (masqueSil[y * mw + x] >= 0.5) dX = x; else if (x - cx > 8) break; }
+      return (dX - gX) / mw;
+    };
+    if (vue === 'profil') {
+      const wPec = largeurMasqueY(ep[1] + tronc * 0.28, 0.28);
+      const wVen = largeurMasqueY(ep[1] + tronc * 0.68, 0.28);
+      if (wPec > 0.06 && wVen > 0.05) {
+        meta.methode_silhouette = 'masque';
+        meta.ratio_ventre_poitrine = Math.round((wVen / wPec) * 1000) / 1000;
+      }
+    } else {
+      const wEp = largeurMasqueY(ep[1] + tronc * 0.06, 0.38);
+      const wLat = largeurMasqueY(ep[1] + tronc * 0.34, 0.32);
+      const wTa = largeurMasqueY(ep[1] + tronc * 0.68, 0.26);
+      if (wTa > 0.06 && wEp > wTa) {
+        meta.methode_silhouette = 'masque';
+        meta.largeur_epaules = Math.round(wEp * 1000) / 1000;
+        meta.largeur_taille = Math.round(wTa * 1000) / 1000;
+        meta.ratio_vtaper = Math.round((wEp / wTa) * 1000) / 1000;
+        if (vue === 'dos' && wLat > 0.06) meta.ratio_dorsaux_taille = Math.round((wLat / wTa) * 1000) / 1000;
+      }
     }
   }
   return meta;
 }
 
 async function preparerApercuPhotoBilan(cv) {
+  const monSession = camSeq, dateCapt = nbDate, vueCapt = nbVue;
   const zone = $('#nbp-zone'); if (!zone) return;
   zone.innerHTML = `<div class="cam-cadre"><div class="ph-vide" style="color:#fff">Détection du squelette &amp; recalage IA…</div></div>`;
   const dataUrl = cv.toDataURL('image/jpeg', 0.84);
-  const meta = await analyserPhotoLocale(cv, nbVue);
+  const meta = await analyserPhotoLocale(cv, vueCapt);
+  if (monSession !== camSeq || !feuilleOuverte || nbOnglet !== 'photos' || !$('#nbp-zone')) return;
   const im = await new Promise(res => { const i = new Image(); i.onload = () => res(i); i.src = dataUrl; });
+  if (monSession !== camSeq || !feuilleOuverte || nbOnglet !== 'photos' || !$('#nbp-zone')) return;
   const cvRecale = rendrePhotoAlignee(im, meta, { recaler: true, guides: true });
-  nbCapture = { date: nbDate, vue: nbVue, dataUrl, base64: dataUrl.split(',')[1], meta };
+  nbCapture = { date: dateCapt, vue: vueCapt, dataUrl, base64: dataUrl.split(',')[1], meta };
 
-  zone.innerHTML = `<div class="cam-cadre" id="nbp-apercu-cadre"><span class="ph-date-badge g">${esc(nbVue.toUpperCase())} · Recalé IA</span></div>
+  zone.innerHTML = `<div class="cam-cadre" id="nbp-apercu-cadre"><span class="ph-date-badge g">${esc(vueCapt.toUpperCase())} · Recalé IA</span></div>
     <p class="petit" style="text-align:center;margin-top:8px">${meta.detecte_ia ? '✓ Épaules &amp; hanches détectées localement (aucun envoi tiers)' : '✓ Cadrage &amp; luminosité calibrés'}</p>`;
   $('#nbp-apercu-cadre').prepend(cvRecale);
-  configurerPiedFeuille('action', { texte: `Enregistrer « ${nbVue} » sur Google Drive`, action: envoyerPhotoBilan });
+  configurerPiedFeuille('action', { texte: `Enregistrer « ${vueCapt} » sur Google Drive`, action: envoyerPhotoBilan });
 }
 
 async function envoyerPhotoBilan() {
   if (!nbCapture) return;
-  const btn = $('#f-action'), { date, vue, base64, dataUrl, meta } = nbCapture;
+  const btn = $('#f-action'), { date, vue, base64, meta } = nbCapture;
   const nom = `bilan-${date}-${vue}.jpg`;
   if (btn) { btn.disabled = true; btn.textContent = 'Envoi sécurisé vers ton Drive…'; }
   try {
@@ -1653,9 +1781,15 @@ function dessinerRegulProgres() {
 }
 
 // =====================================================================================
-// NUTRITION & OBJECTIFS
+// NUTRITION, TON ASSIETTE (MYFITNESSPAL + CIQUAL) & OBJECTIFS
 // =====================================================================================
 let modeMacros = '7j', nutriJoursTout = false;
+let assOnglet = 'mfp', assDate = AUJ, fluxAliment = null, scanAlimentActif = false, alimentChoisi = null;
+function arreterScanAliment() {
+  scanAlimentActif = false;
+  if (fluxAliment) { fluxAliment.getTracks().forEach(t => t.stop()); fluxAliment = null; }
+}
+
 $$('#n-mode-macros button').forEach(b => b.onclick = () => {
   modeMacros = b.dataset.m;
   $$('#n-mode-macros button').forEach(x => x.classList.toggle('actif', x === b));
@@ -1672,7 +1806,7 @@ function ouvrirMethodeEnergie() {
   $('#f-defile').innerHTML = `<h2 class="exo-titre">Comment la décision est calculée</h2>
     <div class="carte">
       <h3>Tendance sur 28 jours</h3>
-      <p class="petit" style="margin-top:6px">D'un matin à l'autre, le poids bouge de ±0,5 kg à cause de l'eau, du sel et du glycogène. L'appli lisse tes pesées (${e?.pesees ? e.pesees + ' pesées du ' + esc(court(e.du)) + ' au ' + esc(court(e.au)) : '4 semaines'}) pour isoler la vraie variation de masse.</p>
+      <p class="petit" style="margin-top:6px">D'un matin à l'autre, le poids bouge de ±0,5 kg à cause de l'eau, du sel et du glycogène. L'appli lisse tes pesées (${e?.pesees ? e.pesees + ' pesées du ' + esc(court(e.du)) + ' au ' + esc(court(e.au)) : '4 semaines'}) et ta moyenne sur 28 jours${e?.kcal_moy ? ` (<b>${ent(e.kcal_moy)} kcal/j</b>)` : ''} pour isoler la vraie variation de masse.</p>
     </div>
     <div class="carte">
       <h3>Dépense réelle &amp; prise propre</h3>
@@ -1682,6 +1816,334 @@ function ouvrirMethodeEnergie() {
   configurerPiedFeuille('action', { texte: 'Compris', second: true, action: fermerFeuille });
   $('#f-defile').scrollTop = 0;
   ouvrirFeuille();
+}
+
+function dessinerAssiette() {
+  const box = $('#n-assiette'); if (!box) return;
+  const ass = R?.assiette;
+  if (!ass) {
+    box.innerHTML = `<div class="rangee-tete"><h3>Ton assiette · 14 j</h3><button type="button" class="btn second mini" id="b-ass-mfp" style="min-height:36px;padding:0 11px;font-size:12.5px">+ Repas MFP</button></div>
+      <p class="petit" style="margin-top:8px">Synchronisation de l'analyse micronutriments et aliments…</p>`;
+    $('#b-ass-mfp').onclick = () => ouvrirAssietteMfp('mfp');
+    return;
+  }
+  const leviers = ass.leviers || [], reperes = ass.reperes || [], tops = ass.top_aliments || [], prev = ass.prevention_sante || [];
+  const eau = ass.eau_veille || ass.note_creatine || '';
+  const susp = (ass.suspects_ballonnement_48h || []).length ? `<p class="petit" style="margin-top:8px"><b>Ballonnement / taille 48 h</b> : ${esc(ass.suspects_ballonnement_48h.join(', '))}.</p>` : '';
+
+  box.innerHTML = `<div class="rangee-tete">
+      <div style="display:flex;align-items:center;gap:6px">
+        <h3>Ton assiette · 14 j</h3>
+        <button type="button" class="info-btn" id="b-ass-info" aria-label="Méthode CIQUAL et prévention prise de sang">ⓘ</button>
+      </div>
+      <button type="button" class="btn second mini" id="b-ass-mfp" style="min-height:36px;padding:0 11px;font-size:12.5px">+ Repas MFP</button>
+    </div>
+    <div class="ass-phrase">${esc(ass.phrase)}</div>
+    ${eau ? `<div class="eau-note"><b>Rétention d'eau / glycogène</b> · ${esc(eau)}</div>` : ''}
+    ${leviers.length ? `<div class="ass-leviers">${leviers.map(lv => `<div class="ass-levier">
+      <div class="ass-levier-tete"><span>${esc(lv.nom)}</span><span>${esc(lv.valeur)}</span></div>
+      <div class="ass-levier-conseil">→ ${esc(lv.conseil)}</div>
+    </div>`).join('')}</div>` : ''}
+    ${ass.ok_resume ? `<div class="ass-ok">✓ ${esc(ass.ok_resume)}</div>` : ''}
+    <details class="courbe-pli" style="margin-top:11px">
+      <summary><span>Repères micro (${reperes.length}), diversité (${ass.vegetaux_7j || 0}/30) &amp; prévention</span><span class="chev-pli" aria-hidden="true">▾</span></summary>
+      <div style="padding-top:6px">
+        <p class="petit">Couverture micronutriments : <b>${ass.couverture_pct || 0} %</b> des kcal enrichies (table officielle ANSES CIQUAL) · Végétaux distincts sur 7 j : <b>${ass.vegetaux_7j || 0} / 30</b>.</p>
+        ${reperes.length ? `<div class="ass-reperes">${reperes.map(r => `<div class="ass-rep">
+          <div class="ass-rep-l1"><b>${esc(r.nom)}</b><span class="${r.statut === 'ok' ? 'bon' : ''}">${esc(String(r.moyenne).replace('.', ','))} ${esc(r.unite)} · cible ${esc(r.cible)}</span></div>
+          ${r.note ? `<div class="ass-rep-note">${esc(r.note)}</div>` : ''}
+        </div>`).join('')}</div>` : ''}
+        ${tops.length ? `<div style="margin-top:10px"><div class="etiquette">Aliments piliers récents</div><div style="margin-top:4px">${tops.slice(0, 6).map(t => `<span class="pastille">${esc(t.nom)} · ${t.fois}×</span>`).join('')}</div></div>` : ''}
+        ${susp}
+        ${prev.length ? `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--trait)">
+          <div class="etiquette">Prévention &amp; Prise de sang du sportif</div>
+          ${prev.map(p => `<p class="petit" style="margin-top:6px">• ${esc(p)}</p>`).join('')}
+        </div>` : ''}
+      </div>
+    </details>`;
+  $('#b-ass-info').onclick = ouvrirInfoAssiette;
+  $('#b-ass-mfp').onclick = () => ouvrirAssietteMfp('mfp');
+}
+
+function ouvrirInfoAssiette() {
+  const prev = R?.assiette?.prevention_sante || [];
+  EXO = null;
+  $('#f-etape').textContent = 'Méthode · Assiette & Prévention';
+  $('#f-defile').innerHTML = `<h2 class="exo-titre">Comment Naab analyse ton assiette</h2>
+    <div class="carte">
+      <h3>1. Correction des trous MyFitnessPal via ANSES CIQUAL</h3>
+      <p class="petit" style="margin-top:6px">Dans MyFitnessPal, la majorité des aliments créés par les utilisateurs n'ont ni magnésium, ni potassium, ni zinc, ni oméga-3. Naab croise automatiquement chaque aliment avec la table française <b>ANSES CIQUAL</b> et vérifie la densité calorique pour ne jamais confondre <b>poids cru et poids cuit</b> (riz, pâtes, viande).</p>
+    </div>
+    <div class="carte">
+      <h3>2. Zéro fausse alerte de carence</h3>
+      <p class="petit" style="margin-top:6px">Les micronutriments se jugent sur une moyenne glissante de <b>14 jours</b> (et jamais sur une seule journée). Tant que tu n'as pas au moins <b>5 jours détaillés et 70 % des calories identifiées</b>, l'appli n'affiche aucune fausse alerte.</p>
+    </div>
+    <div class="carte">
+      <h3>3. Prévention &amp; Pièges prise de sang</h3>
+      ${prev.map(p => `<p class="petit" style="margin-top:6px">• ${esc(p)}</p>`).join('')}
+    </div>`;
+  configurerPiedFeuille('action', { texte: 'Compris', second: true, action: fermerFeuille });
+  $('#f-defile').scrollTop = 0;
+  ouvrirFeuille();
+}
+
+function ouvrirAssietteMfp(ongletInit) {
+  if (ongletInit) assOnglet = ongletInit;
+  assDate = assDate || AUJ;
+  EXO = null;
+  arreterScanAliment();
+  alimentChoisi = null;
+  $('#f-etape').textContent = 'Ton assiette · MyFitnessPal & CIQUAL';
+  dessinerFeuilleAssietteMfp();
+  ouvrirFeuille();
+}
+
+function dessinerFeuilleAssietteMfp() {
+  const reg = R?.assiette?.reglages || {};
+  const tabs = `<div class="segments" id="ass-tabs" style="margin-top:4px">
+    <button type="button" data-t="mfp" class="${assOnglet === 'mfp' ? 'actif' : ''}">MFP / Repas</button>
+    <button type="button" data-t="scan" class="${assOnglet === 'scan' ? 'actif' : ''}">Chercher / Scan</button>
+    <button type="button" data-t="supp" class="${assOnglet === 'supp' ? 'actif' : ''}">Compléments</button>
+  </div>`;
+
+  if (assOnglet === 'mfp') {
+    const r = reglages();
+    const modeleRaccourci = JSON.stringify({
+      action: 'enregistrer_journal_mfp',
+      jeton: r.jeton || 'TA_PHRASE_SECRETE',
+      date: AUJ,
+      source: 'raccourci_ios',
+      totaux_sante: { kcal: 2450, p: 180, g: 255, l: 78, fibres: 28, sodium_mg: 2200, potassium_mg: 3600, magnesium_mg: 390, calcium_mg: 950, fer_mg: 12, zinc_mg: 11 }
+    }, null, 2);
+
+    $('#f-defile').innerHTML = `${tabs}
+      <div class="nb-champ pleine" style="margin-top:10px">
+        <label for="ass-date"><span>Jour du journal</span><small>enrichi via CIQUAL</small></label>
+        <input type="date" id="ass-date" max="${esc(AUJ)}" value="${esc(assDate)}" style="font-size:16px;padding:0 10px;margin-top:5px">
+      </div>
+      <div class="carte" style="margin-top:10px">
+        <h3>Coller un repas ou un journal MFP</h3>
+        <p class="petit" style="margin-top:4px">Écris simplement ce que tu as mangé ou colle ton tableau MyFitnessPal : Naab calcule macros, fibres, minéraux, oméga-3 et leucine.</p>
+        <textarea id="ass-texte" class="ass-zone-texte" placeholder="Ex : Petit-déjeuner&#10;80g flocons d'avoine, 250g skyr, 1 banane, 30g amandes&#10;Déjeuner : 180g poulet, 220g riz basmati cuit, 10g huile d'olive"></textarea>
+        <button type="button" class="btn principal mini" id="ass-envoyer-texte" style="margin-top:8px">Analyser &amp; ajouter au journal</button>
+      </div>
+      <div class="carte" style="margin-top:10px">
+        <h3>Synchronisation directe MyFitnessPal</h3>
+        <p class="petit" style="margin-top:4px">Si ton journal MFP est en « Public » ou « Avec mot de passe » (MFP → Plus → Paramètres → Partage du journal), Naab le lit en direct et chaque matin automatiquement.</p>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+          <input id="ass-pseudo" class="obj-champ" style="height:42px;font-size:14px" placeholder="Pseudo MFP" value="${esc(reg.mfp_pseudo || '')}">
+          <input id="ass-cle" type="password" class="obj-champ" style="height:42px;font-size:14px" placeholder="Mot de passe journal (opt.)">
+        </div>
+        <button type="button" class="btn second mini" id="ass-sync-web" style="width:100%;margin-top:8px">Synchroniser ce jour depuis MFP</button>
+      </div>
+      <details class="carte" style="margin-top:10px">
+        <summary style="font-size:14px;font-weight:750;cursor:pointer">Automatisation iPhone sans aucun clic (Apple Santé → Naab)</summary>
+        <p class="petit" style="margin-top:8px">1. Dans MyFitnessPal, active le partage vers <b>Santé Apple</b>.<br>2. Dans l'appli <b>Raccourcis → Automatisation → App : MyFitnessPal « est fermée »</b> (Exécuter immédiatement).<br>3. Ajoute « Obtenir le contenu de l'URL » en <b>POST JSON</b> vers ton script Google avec ce modèle :</p>
+        <button type="button" class="btn second mini" id="ass-copier-json" style="width:100%;margin-top:8px">Copier le modèle JSON Raccourcis</button>
+      </details>`;
+
+    $$('#ass-tabs button').forEach(b => b.onclick = () => { assOnglet = b.dataset.t; arreterScanAliment(); dessinerFeuilleAssietteMfp(); });
+    $('#ass-date').onchange = e => { if (e.target.value) assDate = e.target.value; };
+    $('#ass-envoyer-texte').onclick = async () => {
+      const texte = $('#ass-texte')?.value.trim();
+      if (!texte) { toast('Écris ou colle au moins un aliment'); return; }
+      const b = $('#ass-envoyer-texte'); b.disabled = true; b.textContent = 'Enrichissement CIQUAL…';
+      try {
+        const rep = await appel('enregistrer_journal_mfp', { date: assDate, texte, remplacer: false });
+        if (R && rep.assiette) { R.assiette = rep.assiette; garder('resume', R); }
+        dessinerAssiette();
+        if (ecranActuel === 'progres') dessinerBilanPhysique();
+        toast('Repas analysé et enregistré ✓');
+        fermerFeuille();
+      } catch (err) {
+        toast('Erreur : ' + err.message);
+        b.disabled = false; b.textContent = 'Analyser & ajouter au journal';
+      }
+    };
+    $('#ass-sync-web').onclick = async () => {
+      const mfp_pseudo = $('#ass-pseudo')?.value.trim(), mfp_cle = $('#ass-cle')?.value.trim();
+      if (!mfp_pseudo) { toast('Saisis ton pseudo MyFitnessPal'); return; }
+      const b = $('#ass-sync-web'); b.disabled = true; b.textContent = 'Lecture de MyFitnessPal…';
+      try {
+        const rep = await appel('enregistrer_journal_mfp', { date: assDate, sync_mfp: true, mfp_pseudo, ...(mfp_cle ? { mfp_cle } : {}) });
+        if (R && rep.assiette) { R.assiette = rep.assiette; garder('resume', R); }
+        dessinerAssiette();
+        toast('Journal MFP synchronisé ✓');
+        fermerFeuille();
+      } catch (err) {
+        toast(err.message);
+        b.disabled = false; b.textContent = 'Synchroniser ce jour depuis MFP';
+      }
+    };
+    $('#ass-copier-json').onclick = async () => {
+      try { await navigator.clipboard.writeText(modeleRaccourci); toast('Modèle JSON copié ✓'); }
+      catch (e) { toast('Copie indisponible sur ce navigateur'); }
+    };
+    configurerPiedFeuille('aucun');
+    return;
+  }
+
+  if (assOnglet === 'scan') {
+    $('#f-defile').innerHTML = `${tabs}
+      <p class="petit" style="margin-top:10px">Recherche instantanée dans <b>ANSES CIQUAL</b> + <b>OpenFoodFacts</b> (nom ou code-barres EAN).</p>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <input id="ass-q" class="obj-champ" style="height:44px;font-size:15px;text-align:left;padding:0 12px;flex:1" placeholder="Ex : flocons d'avoine, skyr ou code EAN…" enterkeyhint="search">
+        <button type="button" class="btn principal mini" id="ass-chercher" style="width:auto">Chercher</button>
+      </div>
+      <button type="button" class="btn second mini" id="ass-scan-ean" style="width:100%;margin-top:8px">Scanner un code-barres avec la caméra</button>
+      <div id="ass-scan-zone" class="cache" style="margin-top:10px;position:relative;border-radius:16px;overflow:hidden;background:#000">
+        <video id="ass-scan-vid" playsinline muted style="width:100%;max-height:220px;object-fit:cover;display:block"></video>
+      </div>
+      <div id="ass-choix-zone"></div>
+      <div class="ass-res-liste" id="ass-resultats"></div>`;
+
+    $$('#ass-tabs button').forEach(b => b.onclick = () => { assOnglet = b.dataset.t; arreterScanAliment(); dessinerFeuilleAssietteMfp(); });
+
+    const afficherChoixAliment = it => {
+      alimentChoisi = it;
+      const p100 = it.par_100g || {};
+      $('#ass-choix-zone').innerHTML = `<div class="carte" style="margin-top:10px">
+        <div style="font-weight:750;font-size:14.5px">${esc(it.nom)}</div>
+        <div class="petit" style="margin-top:3px">Pour 100 g : ${Math.round(p100.kcal || 0)} kcal · P ${fr(p100.p || 0, 1)}g · G ${fr(p100.g || 0, 1)}g · L ${fr(p100.l || 0, 1)}g${p100.fibres != null ? ' · Fibres ' + fr(p100.fibres, 1) + 'g' : ''}</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+          <input id="ass-grammes" inputmode="decimal" class="obj-champ" style="height:42px;font-size:16px" value="100" aria-label="Quantité en grammes">
+          <select id="ass-repas-sel" style="height:42px;border-radius:12px;border:1.5px solid var(--trait);background:var(--carte-2);color:var(--encre);padding:0 10px;font-weight:650">
+            <option>Petit-déjeuner</option><option>Déjeuner</option><option>Collation</option><option>Dîner</option>
+          </select>
+        </div>
+        <button type="button" class="btn principal mini" id="ass-valider-item" style="margin-top:8px">Ajouter ces grammes (${esc(court(assDate))})</button>
+      </div>`;
+      $('#ass-valider-item').onclick = async () => {
+        const gr = Math.max(1, nombre($('#ass-grammes')?.value) || 100), f = gr / 100;
+        const repas = $('#ass-repas-sel')?.value || 'Repas';
+        const entree = { repas, nom: it.nom, grammes: gr, nova: it.nova || null };
+        ['kcal', 'p', 'g', 'l', 'fibres', 'sodium_mg', 'potassium_mg', 'magnesium_mg', 'calcium_mg', 'fer_mg', 'zinc_mg', 'omega3_mg'].forEach(k => {
+          if (p100[k] != null) entree[k] = Math.round(p100[k] * f * 10) / 10;
+        });
+        const b = $('#ass-valider-item'); b.disabled = true; b.textContent = 'Ajout…';
+        try {
+          const rep = await appel('enregistrer_journal_mfp', { date: assDate, entrees: [entree], remplacer: false });
+          if (R && rep.assiette) { R.assiette = rep.assiette; garder('resume', R); }
+          dessinerAssiette();
+          toast(`${esc(it.nom)} (${gr} g) ajouté ✓`);
+          fermerFeuille();
+        } catch (err) {
+          toast(err.message);
+          b.disabled = false; b.textContent = 'Ajouter ces grammes';
+        }
+      };
+    };
+
+    const lancerRecherche = async qTxt => {
+      const q = String(qTxt ?? $('#ass-q')?.value ?? '').trim();
+      if (!q) return;
+      const box = $('#ass-resultats'); box.innerHTML = '<p class="petit">Recherche CIQUAL &amp; OpenFoodFacts…</p>';
+      try {
+        const rep = await appel('rechercher_aliment', { q });
+        const liste = rep.resultats || [];
+        if (!liste.length) { box.innerHTML = '<p class="petit">Aucun aliment trouvé pour cette recherche.</p>'; return; }
+        box.innerHTML = liste.map((it, idx) => `<button type="button" class="ass-res-item" data-idx="${idx}">
+          <div><b>${esc(it.nom)}</b><br><small>${Math.round(it.par_100g?.kcal || 0)} kcal · P ${fr(it.par_100g?.p || 0, 1)}g · G ${fr(it.par_100g?.g || 0, 1)}g · L ${fr(it.par_100g?.l || 0, 1)}g / 100g</small></div>
+          <span class="chev" aria-hidden="true">+</span>
+        </button>`).join('');
+        $$('#ass-resultats .ass-res-item').forEach(btn => btn.onclick = () => afficherChoixAliment(liste[+btn.dataset.idx]));
+      } catch (err) {
+        box.innerHTML = `<p class="msg err">${esc(err.message)}</p>`;
+      }
+    };
+
+    $('#ass-chercher').onclick = () => lancerRecherche();
+    $('#ass-q').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); lancerRecherche(); } });
+    $('#ass-scan-ean').onclick = async () => {
+      arreterScanAliment();
+      if (!('BarcodeDetector' in window)) {
+        toast('Scan direct non supporté par ce navigateur : tape les chiffres du code-barres ci-dessus');
+        $('#ass-q')?.focus();
+        return;
+      }
+      try {
+        const det = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a'] });
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+        if (!feuilleOuverte || assOnglet !== 'scan' || !$('#ass-scan-vid')) { stream.getTracks().forEach(t => t.stop()); return; }
+        fluxAliment = stream; scanAlimentActif = true;
+        const z = $('#ass-scan-zone'), v = $('#ass-scan-vid');
+        z.classList.remove('cache'); v.srcObject = stream; await v.play();
+        const boucleEan = async () => {
+          if (!scanAlimentActif || !fluxAliment) return;
+          try {
+            const codes = await det.detect(v);
+            if (codes?.length && codes[0].rawValue) {
+              const ean = codes[0].rawValue;
+              arreterScanAliment(); z.classList.add('cache');
+              $('#ass-q').value = ean; vibrer(40);
+              lancerRecherche(ean);
+              return;
+            }
+          } catch (e) { }
+          requestAnimationFrame(boucleEan);
+        };
+        boucleEan();
+      } catch (e) { toast('Caméra indisponible : saisis le code EAN à la main'); }
+    };
+    configurerPiedFeuille('aucun');
+    return;
+  }
+
+  // Onglet Compléments & Sel iodé
+  $('#f-defile').innerHTML = `${tabs}
+    <p class="petit" style="margin-top:10px">Pris en compte dans tes totaux quotidiens et dans l'interprétation de ton poids / prise de sang.</p>
+    <div class="nb-grille">
+      <div class="nb-champ">
+        <div><label for="sup-cre"><span>Créatine monohydrate</span><small>g / jour</small></label><div class="nb-aide">3 à 5 g/j · hydrate le muscle (+1 à 1,8 kg d'eau au début)</div></div>
+        <input id="sup-cre" inputmode="decimal" value="${reg.creatine_g || 0}">
+      </div>
+      <div class="nb-champ pleine">
+        <label for="sup-cre-d"><span>Date de début créatine</span><small>signale l'eau les 6 premières sem.</small></label>
+        <input type="date" id="sup-cre-d" max="${esc(AUJ)}" value="${esc(reg.creatine_debut || '')}" style="font-size:16px;padding:0 10px;margin-top:4px">
+      </div>
+      <div class="nb-champ">
+        <div><label for="sup-om3"><span>Oméga-3 (EPA + DHA)</span><small>mg / jour</small></label><div class="nb-aide">Total EPA+DHA des gélules (hors poissons déjà mangés)</div></div>
+        <input id="sup-om3" inputmode="numeric" value="${reg.omega3_epa_dha_mg || 0}">
+      </div>
+      <div class="nb-champ">
+        <div><label for="sup-mg"><span>Magnésium élément</span><small>mg / jour</small></label><div class="nb-aide">Ex : bisglycinate ou citrate pris le soir</div></div>
+        <input id="sup-mg" inputmode="numeric" value="${reg.magnesium_supp_mg || 0}">
+      </div>
+      <div class="nb-champ">
+        <div><label for="sup-vd"><span>Vitamine D3</span><small>UI / jour</small></label><div class="nb-aide">En hiver / après dosage sanguin 25(OH)D</div></div>
+        <input id="sup-vd" inputmode="numeric" value="${reg.vitamine_d_ui || 0}">
+      </div>
+      <div class="nb-champ">
+        <div><label for="sup-iode"><span>Sel iodé en cuisine</span></label><div class="nb-aide">Couvre l'iode thyroïdien si peu de poisson blanc</div></div>
+        <input type="checkbox" id="sup-iode" ${reg.sel_iode !== false ? 'checked' : ''} style="width:28px;height:28px;justify-self:center;accent-color:var(--encre)">
+      </div>
+    </div>`;
+
+  $$('#ass-tabs button').forEach(b => b.onclick = () => { assOnglet = b.dataset.t; arreterScanAliment(); dessinerFeuilleAssietteMfp(); });
+  configurerPiedFeuille('action', {
+    texte: 'Enregistrer mes compléments',
+    action: async () => {
+      const btn = $('#f-action'); if (btn) { btn.disabled = true; btn.textContent = 'Enregistrement…'; }
+      try {
+        const rep = await appel('reglages_assiette', {
+          creatine_g: nombre($('#sup-cre')?.value) || 0,
+          creatine_debut: $('#sup-cre-d')?.value || '',
+          omega3_epa_dha_mg: Math.round(nombre($('#sup-om3')?.value) || 0),
+          magnesium_supp_mg: Math.round(nombre($('#sup-mg')?.value) || 0),
+          vitamine_d_ui: Math.round(nombre($('#sup-vd')?.value) || 0),
+          sel_iode: !!$('#sup-iode')?.checked
+        });
+        if (R && rep.assiette) { R.assiette = rep.assiette; garder('resume', R); }
+        dessinerAssiette();
+        if (ecranActuel === 'progres') dessinerBilanPhysique();
+        toast('Compléments enregistrés ✓');
+        fermerFeuille();
+      } catch (err) {
+        toast(err.message);
+        if (btn) { btn.disabled = false; btn.textContent = 'Enregistrer mes compléments'; }
+      }
+    }
+  });
 }
 
 function dessinerCarteMacros() {
@@ -1752,13 +2214,16 @@ function dessinerNutrition() {
     $('#b-info-nrj').onclick = ouvrirMethodeEnergie;
     if (e?.du && e?.au) $('#n-sous').textContent = 'Du ' + court(e.du) + ' au ' + court(e.au);
     const pk = (pesees().slice(-1)[0] || [0, 70])[1], kgMois = rythmePoidsMois();
-    $('#n-duo').innerHTML = `<div><span>Dépense estimée</span><b>${e?.depense ? ent(e.depense) : '–'}<small> kcal/j</small></b><span class="duo-bas">sur 28 jours</span></div>
+    const ecDep = e?.depense && e?.kcal_moy ? Math.round(e.kcal_moy - e.depense) : null;
+    const txtDepBas = ecDep != null ? (ecDep >= 0 ? `~+${ent(ecDep)} kcal/j de surplus` : `~−${ent(Math.abs(ecDep))} kcal/j de déficit`) : 'sur 28 jours';
+    $('#n-duo').innerHTML = `<div><span>Dépense estimée</span><b>${e?.depense ? ent(e.depense) : '–'}<small> kcal/j</small></b><span class="duo-bas">${esc(txtDepBas)}</span></div>
       <div><span>Rythme poids</span><b>${kgMois != null ? signe(kgMois, 1) : '–'}<small> kg/mois</small></b><span class="duo-bas">visé ${signe(0.005 * pk, 2)}</span></div>`;
   } else {
     $('#n-decision').innerHTML = `<div class="etiquette">Décision de la semaine</div><div class="quoi">Synchronisation…</div>`;
     $('#n-duo').innerHTML = '';
   }
 
+  dessinerAssiette();
   dessinerCarteMacros();
   dessinerCourbeKcal();
 
@@ -1813,7 +2278,7 @@ function ouvrirObjectifs() {
       <input class="obj-champ" id="obj-kcal" inputmode="numeric" value="${c.kcal}">
       <div class="obj-calc">
         <span id="obj-calc-txt"></span>
-        <button type="button" class="lien-inline" id="obj-aligner">Aligner les kcal sur les macros</button>
+        <button type="button" class="btn second mini" id="obj-aligner" style="min-height:32px;padding:0 10px;font-size:12px">Aligner sur les macros</button>
       </div>
     </div>
     <div class="obj-bloc">
@@ -1828,7 +2293,7 @@ function ouvrirObjectifs() {
       <label class="obj-label" for="obj-pas"><span>Pas / jour</span><span>objectif</span></label>
       <div class="obj-pas-rangee">
         <button type="button" class="obj-pas-btn" id="obj-pas-moins" aria-label="Retirer 1 000 pas">−1 000</button>
-        <input class="obj-champ" id="obj-pas" inputmode="numeric" value="${c.pas}">
+        <input class="obj-champ" id="obj-pas" inputmode="numeric" value="${ent(c.pas)}">
         <button type="button" class="obj-pas-btn" id="obj-pas-plus" aria-label="Ajouter 1 000 pas">+1 000</button>
       </div>
     </div>`;
@@ -1845,8 +2310,8 @@ function ouvrirObjectifs() {
   };
   ['#obj-kcal', '#obj-p', '#obj-g', '#obj-l'].forEach(s => $(s).addEventListener('input', majCalc));
   $('#obj-aligner').onclick = () => { const { total } = lireMacrosCalc(); if (total > 0) { $('#obj-kcal').value = total; majCalc(); } };
-  $('#obj-pas-moins').onclick = () => { const v = Math.max(1000, (Math.round(nombre($('#obj-pas').value) || 10000)) - 1000); $('#obj-pas').value = v; };
-  $('#obj-pas-plus').onclick = () => { const v = Math.min(50000, (Math.round(nombre($('#obj-pas').value) || 10000)) + 1000); $('#obj-pas').value = v; };
+  $('#obj-pas-moins').onclick = () => { const v = Math.max(1000, (Math.round(nombre($('#obj-pas').value) || 10000)) - 1000); $('#obj-pas').value = ent(v); };
+  $('#obj-pas-plus').onclick = () => { const v = Math.min(50000, (Math.round(nombre($('#obj-pas').value) || 10000)) + 1000); $('#obj-pas').value = ent(v); };
   majCalc();
 
   configurerPiedFeuille('action', { texte: 'Enregistrer dans le DieteLog', action: enregistrerObjectifs });
@@ -1889,7 +2354,10 @@ async function enregistrerObjectifs() {
     const rep = await appel('ecrire_objectifs', { kcal, pas, p, g, l });
     if (rep?.cibles) {
       A.nutrition.cibles = rep.cibles;
-      if (R) { R.cible_kcal = rep.cibles.kcal; R.cible_pas = rep.cibles.pas; R.cible_macros = rep.cibles.macros; }
+      if (R) {
+        R.cible_kcal = rep.cibles.kcal; R.cible_pas = rep.cibles.pas; R.cible_macros = rep.cibles.macros;
+        if (rep.energie) R.energie = rep.energie;
+      }
       garder('accueil', A); if (R) garder('resume', R);
     }
   } catch (err) {
@@ -1944,8 +2412,8 @@ async function scanner(msgSel, zoneParent) {
       c.width = v.videoWidth; c.height = v.videoHeight; x.drawImage(v, 0, 0);
       const q = jsQR(x.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
       const h = q && q.data.includes('#') ? new URLSearchParams(q.data.split('#')[1]) : null;
-      if (h && h.get('u') && h.get('j')) {
-        localStorage.setItem('naab_url', h.get('u')); localStorage.setItem('naab_jeton', h.get('j')); sessionStorage.removeItem('naab_demo');
+      if (h && h.get('u') && h.get('j') && urlScriptValide(h.get('u'))) {
+        localStorage.setItem('naab_url', h.get('u').trim()); localStorage.setItem('naab_jeton', h.get('j').trim()); sessionStorage.removeItem('naab_demo');
         arreterScan(); m.className = 'msg ok'; m.textContent = 'Branché. Chargement…'; vibrer(60);
         setTimeout(() => location.replace(location.pathname), 600); return;
       }
@@ -1993,7 +2461,10 @@ if ('serviceWorker' in navigator && !DEMO_LOCAL()) {
   navigator.serviceWorker.register('sw.js').then(r => { swReg = r; r.update().catch(() => { }); }).catch(() => { });
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!avaitControleur || rechargeEnCours) return;
-    if (EXO && EXO.modifie) { toast('Nouvelle version prête : ferme l\'exercice puis touche Réglages → Recharger'); return; }
+    if (feuilleOuverte || (EXO && EXO.modifie) || fluxBilan || fluxAliment) {
+      toast('Nouvelle version prête : termine ta saisie puis touche Réglages → Recharger');
+      return;
+    }
     rechargeEnCours = true;
     location.reload();
   });

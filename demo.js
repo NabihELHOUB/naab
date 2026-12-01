@@ -127,9 +127,10 @@ const DEMO_API = (function () {
     const whtr = Math.round((m.taille / H_CM) * 1000) / 1000;
     const vtaper = Math.round((m.epaules / m.taille) * 100) / 100;
     const bf_rfm = Math.round((64 - 20 * (H_CM / m.taille)) * 10) / 10;
+    const bf_rfm_entier = Math.round(bf_rfm);
     const mm = Math.round(kgLisse * (1 - bf_rfm / 100) * 10) / 10;
     const ffmi = Math.round((mm / ((H_CM / 100) ** 2) + 6.1 * (1.8 - H_CM / 100)) * 10) / 10;
-    return { ...m, poids_brut: kgBrut, poids_lisse: kgLisse, whtr, vtaper, poitrine_taille: Math.round((m.poitrine / m.taille) * 100) / 100, bf_rfm, masse_maigre: mm, ffmi, biais_cou_navy: m.cou > 34 ? 3.2 : 0 };
+    return { ...m, poids_brut: kgBrut, poids_lisse: kgLisse, whtr, vtaper, poitrine_taille: Math.round((m.poitrine / m.taille) * 100) / 100, bf_rfm, bf_rfm_entier, masse_maigre: mm, ffmi, biais_cou_navy: m.cou > 34 ? 3.2 : 0 };
   });
 
   // 4 dates de photos simulées (avec décalages réalistes de distance/cadrage corrigés par le recalage 4-DOF)
@@ -155,6 +156,7 @@ const DEMO_API = (function () {
           centre_hanches: [Math.round((cx + 0.004) * 1000) / 1000, Math.round((sy + tr) * 1000) / 1000],
           hauteur_tronc: Math.round(tr * 1000) / 1000,
           luma_torse: c.luma, luma_fond: c.luma - 6, asymetrie_lumiere: 8.5,
+          methode_silhouette: 'masque',
           ...(vue === 'profil'
             ? { ratio_ventre_poitrine: Math.round((0.93 - 0.08 * c.prog) * 1000) / 1000 }
             : {
@@ -294,6 +296,87 @@ const DEMO_API = (function () {
   const coachFaites = semPasses.length ? semPasses.filter(x => x.etat === 'fait').length : semPrec.filter(x => x.faite).length;
   const coachPrev = semPasses.length ? semPasses.length : (semPrec.length || 4);
 
+  // État démo « Ton assiette · 14 jours » (MyFitnessPal + table ANSES CIQUAL + compléments)
+  const CIQUAL_DEMO = [
+    { cles: ['avoine', 'flocon'], nom: 'Flocons d\'avoine (CIQUAL)', nova: 1, par_100g: { kcal: 369, p: 13.5, g: 58.7, l: 7.0, fibres: 10.2, sodium_mg: 4, potassium_mg: 360, magnesium_mg: 138, calcium_mg: 52, fer_mg: 4.2, zinc_mg: 3.6, omega3_mg: 0 } },
+    { cles: ['skyr', 'fromage blanc', 'yaourt grec'], nom: 'Skyr 0 % nature (CIQUAL)', nova: 1, par_100g: { kcal: 63, p: 11.0, g: 4.0, l: 0.2, fibres: 0, sodium_mg: 44, potassium_mg: 150, magnesium_mg: 12, calcium_mg: 130, fer_mg: 0.1, zinc_mg: 0.5, omega3_mg: 0 } },
+    { cles: ['poulet', 'dinde', 'escalope'], nom: 'Blanc de poulet cuit (CIQUAL)', nova: 1, par_100g: { kcal: 155, p: 31.0, g: 0, l: 3.2, fibres: 0, sodium_mg: 74, potassium_mg: 310, magnesium_mg: 29, calcium_mg: 13, fer_mg: 0.7, zinc_mg: 1.0, omega3_mg: 30 } },
+    { cles: ['riz', 'basmati'], nom: 'Riz basmati cuit (CIQUAL)', nova: 1, par_100g: { kcal: 135, p: 3.1, g: 29.2, l: 0.4, fibres: 0.9, sodium_mg: 3, potassium_mg: 42, magnesium_mg: 14, calcium_mg: 10, fer_mg: 0.3, zinc_mg: 0.5, omega3_mg: 0 } },
+    { cles: ['banane'], nom: 'Banane fraîche (CIQUAL)', nova: 1, par_100g: { kcal: 90, p: 1.1, g: 19.7, l: 0.2, fibres: 2.7, sodium_mg: 1, potassium_mg: 360, magnesium_mg: 28, calcium_mg: 5, fer_mg: 0.3, zinc_mg: 0.2, omega3_mg: 0 } },
+    { cles: ['oeuf', 'œuf'], nom: 'Œuf entier cuit (CIQUAL)', nova: 1, par_100g: { kcal: 145, p: 12.6, g: 0.7, l: 10.3, fibres: 0, sodium_mg: 135, potassium_mg: 130, magnesium_mg: 12, calcium_mg: 52, fer_mg: 1.8, zinc_mg: 1.2, omega3_mg: 75 } },
+    { cles: ['saumon', 'sardine', 'maquereau'], nom: 'Sardines / Saumon (CIQUAL)', nova: 2, par_100g: { kcal: 208, p: 22.5, g: 0, l: 13.0, fibres: 0, sodium_mg: 310, potassium_mg: 380, magnesium_mg: 34, calcium_mg: 240, fer_mg: 2.3, zinc_mg: 1.3, omega3_mg: 1850 } },
+    { cles: ['amande', 'noix', 'cajou', 'chocolat'], nom: 'Amandes entières (CIQUAL)', nova: 1, par_100g: { kcal: 612, p: 21.2, g: 7.8, l: 53.4, fibres: 12.5, sodium_mg: 2, potassium_mg: 730, magnesium_mg: 270, calcium_mg: 260, fer_mg: 3.7, zinc_mg: 3.1, omega3_mg: 0 } },
+    { cles: ['lentille', 'pois chiche', 'haricot'], nom: 'Lentilles cuites (CIQUAL)', nova: 1, par_100g: { kcal: 118, p: 9.0, g: 16.5, l: 0.5, fibres: 7.9, sodium_mg: 4, potassium_mg: 365, magnesium_mg: 36, calcium_mg: 19, fer_mg: 3.3, zinc_mg: 1.3, omega3_mg: 0 } }
+  ];
+  const assietteReglages = { mfp_pseudo: '', creatine_g: 5, creatine_debut: jour(-85), omega3_epa_dha_mg: 0, magnesium_supp_mg: 0, vitamine_d_ui: 1000, sel_iode: true };
+  let assietteAjouts = 0, assietteFibresBonus = 0, assietteMgBonus = 0, assietteEauVeille = null;
+
+  const construireAssietteDemo = () => {
+    const nbJ = 8 + (assietteAjouts > 0 ? 1 : 0);
+    const fibMoy = Math.min(36, Math.round(20 + assietteFibresBonus));
+    const mgMoy = Math.min(480, Math.round(285 + assietteMgBonus + (assietteReglages.magnesium_supp_mg || 0)));
+    const om3Moy = Math.round(290 + (assietteReglages.omega3_epa_dha_mg || 0));
+    const leviers = [];
+    if (fibMoy < 28) leviers.push({ nom: 'Fibres', valeur: `${fibMoy} / 30 g`, conseil: 'Ajoute 80 g de flocons d\'avoine le matin ou 150 g de lentilles / fruits rouges (+9 g de fibres).' });
+    if (mgMoy < 380) leviers.push({ nom: 'Magnésium', valeur: `${mgMoy} / 420 mg`, conseil: '30 g d\'amandes + 2 carrés de chocolat noir 85 % (+130 mg) ou bisglycinate le soir.' });
+    if (om3Moy < 250) leviers.push({ nom: 'Oméga-3 EPA+DHA', valeur: `${om3Moy} / 500 mg`, conseil: '2 portions de sardines, maquereau ou saumon par semaine (ou gélules EPA+DHA).' });
+    const okNoms = ['Protéines / repas', 'Potassium', 'Zinc'];
+    if (om3Moy >= 250) okNoms.push('Oméga-3');
+    if (fibMoy >= 28) okNoms.unshift('Fibres');
+    if (mgMoy >= 380) okNoms.push('Magnésium');
+
+    let noteCreatine = null;
+    if (assietteReglages.creatine_g > 0 && assietteReglages.creatine_debut) {
+      const jCre = Math.round((new Date(AUJ + 'T12:00') - new Date(assietteReglages.creatine_debut + 'T12:00')) / 864e5);
+      if (jCre >= 0 && jCre <= 42) noteCreatine = `Créatine démarrée il y a ${jCre} j : +1 à 1,8 kg d'eau intramusculaire est normal (muscle plus plein, pas du gras).`;
+    }
+    const seanceAuj = semaine.find(s => s.date === AUJ);
+    const preSeance = seanceAuj && seanceAuj.etat !== 'repos' && seanceAuj.etat !== 'barre'
+      ? `Repère carburant avant « ${seanceAuj.nom} » : ~65 g de glucides 1 à 3 h avant (+ eau & sel si boxe thaï).`
+      : null;
+
+    return {
+      connecte_detail: true,
+      jours_analyses: nbJ,
+      couverture_pct: 92,
+      phrase: leviers.length
+        ? `Bonne base sur ${nbJ} jours. Tes priorités concrètes : ${leviers.slice(0, 2).map(x => x.nom.toLowerCase()).join(' et ')}.`
+        : `Assiette très complète sur ${nbJ} jours : macros, fibres et minéraux clés sont dans le vert.`,
+      leviers: leviers.slice(0, 3),
+      ok_resume: 'Couverts : ' + okNoms.slice(0, 4).join(', '),
+      reperes: [
+        { cle: 'prot_repas', nom: 'Distribution protéines', moyenne: 3.4, cible: '3–4 prises ≥ 27g', unite: 'prises/j', couverture_pct: 95, statut: 'ok', note: 'Synthèse musculaire stimulée sur chaque repas (~3 g de leucine).' },
+        { cle: 'fibres', nom: 'Fibres alimentaires', moyenne: fibMoy, cible: '30–38', unite: 'g/j', couverture_pct: 92, statut: fibMoy >= 28 ? 'ok' : 'levier', note: 'Satiété, transit régulier et tour de nombril plus plat.' },
+        { cle: 'na_k', nom: 'Équilibre Sodium / Potassium', moyenne: 0.78, cible: '< 1,0', unite: 'ratio', couverture_pct: 90, statut: 'ok', note: 'Sodium 2 150 mg · Potassium 3 780 mg/j — rétention d\'eau minimale.' },
+        { cle: 'magnesium', nom: 'Magnésium', moyenne: mgMoy, cible: '420', unite: 'mg/j', couverture_pct: 90, statut: mgMoy >= 380 ? 'ok' : 'levier', note: 'Sommeil profond, système nerveux et récupération musculaire.' },
+        { cle: 'calcium', nom: 'Calcium', moyenne: 980, cible: '950', unite: 'mg/j', couverture_pct: 92, statut: 'ok', note: 'Solidité osseuse (impacts boxe thaï et charges lourdes).' },
+        { cle: 'zinc', nom: 'Zinc', moyenne: 12.4, cible: '11', unite: 'mg/j', couverture_pct: 89, statut: 'ok', note: 'Récupération hormonale et immunité.' },
+        { cle: 'omega3', nom: 'Oméga-3 (EPA + DHA)', moyenne: om3Moy, cible: '500', unite: 'mg/j', couverture_pct: 88, statut: om3Moy >= 250 ? 'ok' : 'levier', note: 'Articulations, tendinites et récupération nerveuse.' },
+        { cle: 'nova4', nom: 'Ultra-transformé (NOVA 4)', moyenne: 14, cible: '< 25', unite: '% kcal', couverture_pct: 92, statut: 'ok', note: '86 % d\'aliments bruts ou peu transformés.' }
+      ],
+      vegetaux_7j: Math.min(30, 14 + assietteAjouts * 2),
+      top_aliments: [
+        { nom: 'Riz basmati cuit', fois: 7, kcal_moy: 380, p_moy: 9 },
+        { nom: 'Blanc de poulet', fois: 7, kcal_moy: 295, p_moy: 58 },
+        { nom: 'Flocons d\'avoine', fois: 6, kcal_moy: 260, p_moy: 10 },
+        { nom: 'Skyr 0 % nature', fois: 6, kcal_moy: 155, p_moy: 27 },
+        { nom: 'Œufs entiers', fois: 5, kcal_moy: 210, p_moy: 18 },
+        { nom: 'Banane', fois: 5, kcal_moy: 108, p_moy: 1 }
+      ],
+      eau_veille: assietteEauVeille,
+      pre_seance: preSeance,
+      note_creatine: noteCreatine,
+      suspects_ballonnement_48h: [],
+      reglages: { ...assietteReglages },
+      prevention_sante: [
+        'Vitamine D (25-OH-D) : l\'assiette couvre peu en hiver — dosage sanguin conseillé en février-mars avant de supplémenter.',
+        'Ferritine & Vitamine B12 : se vérifient par prise de sang annuelle (ne jamais prendre de fer sans dosage chez l\'homme).',
+        'Piège prise de sang n° 1 (Créatine) : la créatine monte artificiellement la créatinine sans atteinte rénale — prévenir le médecin (cystatine C).',
+        'Piège prise de sang n° 2 (Muscu & Boxe) : garder 48 h sans séance lourde ni sparring avant la prise de sang (sinon CK et ASAT « foie » faussement hauts).'
+      ]
+    };
+  };
+
   const resume = () => ({
     genere_le: new Date(Date.now() - 50 * 60e3).toISOString(), phase: 'prise', poids, nutrition,
     cible_kcal: ciblesDemo.kcal, cible_pas: ciblesDemo.pas, cible_macros: { ...ciblesDemo.macros },
@@ -306,6 +389,7 @@ const DEMO_API = (function () {
     },
     mensurations,
     bilan_physique: construireBilanPhysiqueDemo(),
+    assiette: construireAssietteDemo(),
     photos: [...photosDates].sort(),
     photos_meta: JSON.parse(JSON.stringify(photosMeta))
   });
@@ -369,6 +453,33 @@ const DEMO_API = (function () {
         const base64 = genererPhotoDemoBase64(d.nom);
         if (!base64) throw new Error('photo introuvable');
         return { base64, type: 'image/jpeg' };
+      }
+      case 'enregistrer_journal_mfp': {
+        if (d.sync_mfp && !String(d.mfp_pseudo || assietteReglages.mfp_pseudo || '').trim()) throw new Error('Indique d\'abord ton pseudo MyFitnessPal');
+        if (d.mfp_pseudo) assietteReglages.mfp_pseudo = String(d.mfp_pseudo).trim();
+        const txt = String(d.texte || '').toLowerCase();
+        assietteAjouts++;
+        if (/avoine|lentille|banane|amande/.test(txt) || Array.isArray(d.entrees)) assietteFibresBonus += 5;
+        if (/amande|chocolat|avoine/.test(txt)) assietteMgBonus += 55;
+        if (/sushi|sauce soja|pizza|burger|ramen/.test(txt)) {
+          assietteEauVeille = 'Hier : 3,8 g de sodium (+1,6 g vs habitude) — peut gonfler temporairement l\'eau corporelle et le tour de nombril (+0,5 à 1 cm) sans prise de gras.';
+        }
+        return { ok: true, date: d.date || AUJ, assiette: construireAssietteDemo() };
+      }
+      case 'reglages_assiette': {
+        ['mfp_pseudo', 'creatine_debut'].forEach(k => { if (d[k] !== undefined) assietteReglages[k] = String(d[k] || '').trim(); });
+        ['creatine_g', 'omega3_epa_dha_mg', 'magnesium_supp_mg', 'vitamine_d_ui'].forEach(k => { if (d[k] !== undefined) assietteReglages[k] = Math.max(0, +d[k] || 0); });
+        if (d.sel_iode !== undefined) assietteReglages.sel_iode = !!d.sel_iode;
+        return { ok: true, assiette: construireAssietteDemo() };
+      }
+      case 'rechercher_aliment': {
+        const q = String(d.q || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+        if (!q) return { resultats: [] };
+        const res = CIQUAL_DEMO.filter(c => c.cles.some(k => q.includes(k) || k.includes(q)) || c.nom.toLowerCase().includes(q));
+        if (!res.length && /^\d{8,14}$/.test(q)) {
+          res.push({ nom: 'Skyr Nature 0 % · Danone', ean: q, nova: 1, par_100g: { kcal: 57, p: 10.0, g: 3.7, l: 0.2, fibres: 0, sodium_mg: 40, calcium_mg: 125 } });
+        }
+        return { resultats: (res.length ? res : CIQUAL_DEMO.slice(0, 4)).map(x => JSON.parse(JSON.stringify(x))) };
       }
       default: throw new Error('action inconnue');
     }

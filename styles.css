@@ -102,29 +102,32 @@ h3{font-size:16.5px;font-weight:750;letter-spacing:-.25px}
 .segments.compact button{flex:initial;min-height:34px;padding:0 9px;font-size:12px;border-radius:8px;white-space:nowrap}
 
 /* ---------- Aujourd'hui ---------- */
-.heros{position:relative;background:var(--carte);border-radius:26px;overflow:hidden;box-shadow:var(--ombre);min-height:218px;display:flex;flex-direction:column;justify-content:space-between}
-.heros .perso{position:absolute;right:-30px;bottom:0;height:212px;pointer-events:none;user-select:none}
-.heros .contenu{position:relative;padding:18px 16px 12px;width:64%}
-.heros .salut{font-family:var(--main);font-size:24px;line-height:1.14}
-.heros .quoi{font-size:13px;color:var(--encre-2);margin-top:8px;line-height:1.42;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.heros{position:relative;background:var(--carte);border-radius:26px;overflow:hidden;box-shadow:var(--ombre);min-height:184px;display:flex;flex-direction:column;justify-content:space-between}
+.heros .perso{position:absolute;right:-26px;bottom:0;height:184px;pointer-events:none;user-select:none}
+.heros .contenu{position:relative;padding:15px 16px 10px;width:65%}
+.heros .salut{font-family:var(--main);font-size:23px;line-height:1.12}
+.heros .quoi{font-size:13px;color:var(--encre-2);margin-top:6px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .heros .quoi b{color:var(--encre)}
-.heros .action{position:relative;padding:0 14px 14px}
+.heros .action{position:relative;padding:0 14px 12px}
 @media (prefers-color-scheme: dark){.heros .perso{filter:brightness(.92)}}
 
-/* Semaine sur 2 étages (jour + pastille ronde, sans micro-texte) */
-.semaine{display:flex;gap:4px;padding:6px;border-radius:20px;margin-top:10px;background:var(--carte);box-shadow:var(--ombre)}
-.jour{flex:1;min-width:0;padding:7px 0 6px;border-radius:14px;text-align:center;min-height:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px}
-.jour .j{font-size:11.5px;font-weight:700;color:var(--encre-3);line-height:1}
-.jour .r{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:12.5px;font-weight:800}
+/* Semaine sur 3 repères nets (jour + rond + état court lisible) */
+.semaine{display:flex;gap:3px;padding:6px;border-radius:20px;margin-top:10px;background:var(--carte);box-shadow:var(--ombre)}
+.jour{flex:1;min-width:0;padding:6px 0 5px;border-radius:14px;text-align:center;min-height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+.jour .j{font-size:11px;font-weight:700;color:var(--encre-3);line-height:1}
+.jour .r{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:800}
+.jour .m{font-size:9.5px;font-weight:650;color:var(--encre-2);line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;padding:0 2px}
 .jour.fait .r{background:var(--encre);color:var(--fond)}
 .jour.partiel .r{background:linear-gradient(90deg,var(--encre) 50%,var(--trait) 50%)}
 .jour.manque .r{border:1.5px dashed var(--rouge);color:var(--rouge)}
+.jour.manque .m{color:var(--rouge)}
 .jour.repos .r{color:var(--encre-3)}
-.jour.avenir .r{border:1.5px solid var(--trait)}
+.jour.repos .m{color:var(--encre-3)}
+.jour.avenir .r{border:1.5px solid var(--trait);color:var(--encre-2)}
 .jour.barre .r{border:1.5px dashed var(--encre-3);color:var(--encre-3)}
 .jour.aujourdhui{background:var(--carte-2)}
 .jour.aujourdhui .r{background:var(--accent);color:#111111}
-.jour.aujourdhui .j{color:var(--encre)}
+.jour.aujourdhui .j,.jour.aujourdhui .m{color:var(--encre);font-weight:750}
 
 /* Grille 2 colonnes : Poids + Pas en haut, Nutrition pleine largeur dessous */
 .tuiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
@@ -198,11 +201,14 @@ h3{font-size:16.5px;font-weight:750;letter-spacing:-.25px}
 .ligne-exo .obj.signaler{background:var(--rouge-fond);color:var(--rouge)}.ligne-exo .obj.signaler b{color:var(--rouge)}
 .ligne-exo.echauf{min-height:44px;padding:10px 14px;box-shadow:none;background:var(--carte-2)}
 .ligne-exo.echauf .nom{font-size:13.5px;font-weight:600;color:var(--encre-2)}
-.ligne-exo.barre,.ligne-exo.copie-barree{box-shadow:none;background:var(--carte);border:1.5px dashed var(--trait)}
+.ligne-exo.barre,.ligne-exo.copie-barree{box-shadow:none;background:var(--carte-2)}
+.ligne-exo.copie-barree .rond{border:1.5px solid var(--trait)}
 .ligne-exo.copie-barree .nom{color:var(--encre)}
 .bandeau-copie{margin-top:10px;padding:12px 14px;border-radius:18px;background:var(--carte);border:1.5px dashed var(--accent-trait);display:grid;gap:3px}
 .bandeau-copie b{font-size:13.5px;font-weight:750;color:var(--encre)}
 .bandeau-copie span{font-size:12.5px;line-height:1.4;color:var(--encre-2)}
+.carburant-bandeau{margin-top:10px;padding:10px 13px;border-radius:16px;background:var(--carte);box-shadow:var(--ombre);font-size:13px;line-height:1.4;color:var(--encre-2)}
+.carburant-bandeau b{color:var(--encre)}
 .envoi{display:inline-block;font-size:12px;font-weight:750;margin-left:5px}
 .envoi.ok{color:var(--vert)}.envoi.attente{color:var(--rouge)}
 .pastille{display:inline-block;font-size:11.5px;font-weight:700;padding:3px 8px;border-radius:999px;background:var(--carte-2);color:var(--encre-2);margin:6px 4px 0 0}
@@ -245,6 +251,8 @@ h3{font-size:16.5px;font-weight:750;letter-spacing:-.25px}
 .serie .valider{height:52px;border-radius:var(--r-champ);background:var(--carte-2);box-shadow:inset 0 0 0 1px var(--trait);display:grid;place-items:center;font-size:20px;color:var(--encre-3)}
 .serie.faite .valider{background:var(--encre);color:var(--fond);box-shadow:none}
 .serie.faite input{background:var(--carte-2)}
+.serie.lecture input{background:var(--carte-2);color:var(--encre-2);border-style:dashed}
+.serie.lecture .valider{opacity:.38;pointer-events:none}
 .serie.record input{border-color:var(--vert)}
 .serie.pre .in-rep{outline:2px dashed var(--accent-trait);outline-offset:-2px}
 .ajout-serie{margin-top:10px;width:100%}
@@ -260,18 +268,19 @@ h3{font-size:16.5px;font-weight:750;letter-spacing:-.25px}
 .repere-repos{margin-top:12px;font-size:12px;font-weight:600;color:var(--encre-2);text-align:center;padding:7px 10px;border-radius:11px;background:var(--carte-2)}
 .etat-envoi{font-size:13px;font-weight:600;margin-top:8px;min-height:18px;text-align:center;color:var(--encre-2)}
 .etat-envoi.ok{color:var(--vert)}.etat-envoi.err{color:var(--rouge)}
-.pied-feuille{position:absolute;left:0;right:0;bottom:0;padding:10px 14px calc(var(--bas) + 12px);display:flex;gap:10px;align-items:center;
+.pied-feuille{position:absolute;left:0;right:0;bottom:0;padding:10px 14px calc(var(--bas) + 12px);display:flex;gap:8px;align-items:center;
   background:linear-gradient(transparent,var(--fond) 26%)}
-.ajuste{display:flex;flex-direction:column;gap:4px;flex:none}
-.ajuste button{width:48px;height:26px;border-radius:9px;background:var(--carte);box-shadow:var(--ombre);font-size:12px;font-weight:750;color:var(--encre)}
-.ajuste button:active{transform:scale(.95)}
-.pied-feuille .repos{flex:none;min-width:96px;height:56px;border-radius:16px;background:var(--carte);box-shadow:var(--ombre);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px;color:var(--encre-2);font-weight:650}
-.pied-feuille .repos b{font-family:var(--sfd);font-size:20px;color:var(--encre);font-weight:800;letter-spacing:-.4px}
+.repos-groupe{display:flex;align-items:center;gap:4px;flex:none;background:var(--carte);padding:3px;border-radius:17px;box-shadow:var(--ombre)}
+.repos-groupe .aj-btn{width:40px;height:50px;border-radius:13px;background:var(--carte-2);font-size:12.5px;font-weight:750;color:var(--encre)}
+.repos-groupe .aj-btn:active{transform:scale(.95)}
+.pied-feuille .repos{flex:none;min-width:76px;height:50px;border-radius:13px;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px;color:var(--encre-2);font-weight:650}
+.pied-feuille .repos b{font-family:var(--sfd);font-size:19px;color:var(--encre);font-weight:800;letter-spacing:-.4px}
 .pied-feuille .repos.actif{background:var(--accent);color:#111111}.pied-feuille .repos.actif b{color:#111111}
-.ensuite{flex:1;min-width:0;height:56px;border-radius:16px;background:var(--noir-btn);color:var(--noir-btn-texte);display:flex;align-items:center;justify-content:space-between;padding:0 16px;gap:10px;text-align:left}
-.ensuite .t{font-size:11px;font-weight:700;opacity:.82}
-.ensuite .n{font-size:15.5px;font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ensuite svg{flex:none;width:22px;height:22px}
+.ensuite{flex:1;min-width:0;height:56px;border-radius:16px;background:var(--noir-btn);color:var(--noir-btn-texte);display:flex;align-items:center;justify-content:space-between;padding:0 14px;gap:8px;text-align:left}
+.ensuite .t{font-size:11.5px;font-weight:650;opacity:.82}
+.ensuite .n{font-size:15px;font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ensuite svg{flex:none;width:20px;height:20px}
+#f-action{width:100%}
 
 /* Fin de séance */
 .bravo{text-align:center;padding:12px 4px 4px}
@@ -322,7 +331,7 @@ h3{font-size:16.5px;font-weight:750;letter-spacing:-.25px}
   background-size:auto 7px,auto 13px;background-repeat:repeat-x;background-position:0 0,0 0}
 .ruban .marque-r{position:absolute;top:0;bottom:0;width:4px;margin-left:-2px;background:#B3261E;border-radius:2px;box-shadow:0 0 0 1.5px #fff}
 .ruban .marque-r.avant{background:#111111;width:2px;margin-left:-1px;box-shadow:none}
-@media (prefers-color-scheme: dark){.ruban .bande{filter:brightness(.85) saturate(.85)}}
+@media (prefers-color-scheme: dark){.ruban .bande{filter:brightness(.70) saturate(.76)}}
 .ruban .echelle{display:flex;justify-content:space-between;font-size:10.5px;color:var(--encre-3);margin-top:3px}
 
 /* ---------- Bilan physique & Studio Photos IA ---------- */
@@ -342,14 +351,16 @@ h3{font-size:16.5px;font-weight:750;letter-spacing:-.25px}
 .bilan-tuile .s{display:block;font-size:11px;font-weight:600;color:var(--encre-3);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bilan-pied{display:flex;gap:8px;margin-top:12px}
 .bilan-pied>.btn{flex:1}
+.eau-note{margin-top:10px;padding:9px 11px;border-radius:13px;background:var(--carte-2);font-size:12px;line-height:1.4;color:var(--encre-2)}
+.eau-note b{color:var(--encre)}
 
 .ph-barre-haut{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .ph-barre-haut .segments{flex:1}
 .pilule-ia{min-height:40px;padding:0 11px;border-radius:11px;font-size:12px;font-weight:750;white-space:nowrap;flex:none;
   background:var(--carte-2);color:var(--encre-2);box-shadow:inset 0 0 0 1px var(--trait);transition:all .15s}
-.pilule-ia.actif{background:var(--vert-fond);color:var(--vert);box-shadow:inset 0 0 0 1.5px var(--vert)}
+.pilule-ia.actif{background:var(--encre);color:var(--fond);box-shadow:none}
 .ph-raccourcis{display:grid;gap:8px;margin-top:10px}
-.ph-puces{display:flex;gap:6px;flex-wrap:wrap}
+.ph-puces{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 #ph-mode{width:100%}
 #ph-mode button{flex:1}
 .ph-puce{min-height:30px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:700;background:var(--carte-2);color:var(--encre-2);box-shadow:inset 0 0 0 1px var(--trait)}
@@ -381,19 +392,19 @@ h3{font-size:16.5px;font-weight:750;letter-spacing:-.25px}
 .verdict-ia .v-resume{font-size:13px;color:var(--encre-2);line-height:1.45;margin-top:5px}
 .verdict-ia .v-action{font-size:13px;font-weight:700;color:var(--encre);line-height:1.4;margin-top:6px;padding-top:6px;border-top:1px solid var(--trait)}
 
-/* Feuille « Nouveau bilan » (Mensurations + Caméra fantôme) */
-.nb-grille{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:10px}
-.nb-champ{background:var(--carte);border-radius:16px;padding:10px 11px;box-shadow:var(--ombre);display:flex;flex-direction:column;justify-content:space-between}
-.nb-champ.pleine{grid-column:1 / -1}
-.nb-champ label{font-size:13px;font-weight:750;color:var(--encre);display:flex;justify-content:space-between;align-items:baseline;gap:4px}
-.nb-champ label small{font-size:11px;font-weight:600;color:var(--encre-2)}
-.nb-aide{font-size:11.5px;color:var(--encre-2);margin:2px 0 6px;line-height:1.25}
-.nb-champ input{width:100%;height:44px;border-radius:11px;border:1.5px solid var(--trait);background:var(--carte-2);color:var(--encre);text-align:center;font-family:var(--sfd);font-size:19px;font-weight:800}
+/* Feuille « Nouveau bilan » (1 colonne de haut en bas : Cou -> Mollet + Caméra fantôme) */
+.nb-grille{display:grid;grid-template-columns:1fr;gap:8px;margin-top:10px}
+.nb-champ{background:var(--carte);border-radius:16px;padding:10px 13px;box-shadow:var(--ombre);display:grid;grid-template-columns:1fr 104px;gap:10px;align-items:center}
+.nb-champ.pleine{grid-template-columns:1fr}
+.nb-champ label{font-size:14px;font-weight:750;color:var(--encre);display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.nb-champ label small{font-size:11.5px;font-weight:650;color:var(--encre-2)}
+.nb-aide{font-size:11.5px;color:var(--encre-2);margin-top:2px;line-height:1.3}
+.nb-champ input{width:100%;height:46px;border-radius:12px;border:1.5px solid var(--trait);background:var(--carte-2);color:var(--encre);text-align:center;font-family:var(--sfd);font-size:19px;font-weight:800}
 .nb-champ input::placeholder{color:var(--encre-3);font-weight:600}
 .nb-champ input:focus{outline:none;border-color:var(--encre);background:var(--carte)}
-.nb-alerte{font-size:11.5px;font-weight:700;color:var(--rouge);margin-top:5px;line-height:1.3}
+.nb-alerte{grid-column:1 / -1;font-size:12px;font-weight:700;color:var(--rouge);margin-top:2px;line-height:1.3}
 .cam-cadre{position:relative;width:100%;max-width:290px;margin:12px auto 0;aspect-ratio:3/5;border-radius:20px;overflow:hidden;background:#111214;box-shadow:var(--ombre)}
-.cam-cadre video,.cam-cadre img.cam-apercu{width:100%;height:100%;object-fit:cover;display:block}
+.cam-cadre video,.cam-cadre canvas,.cam-cadre img.cam-apercu{width:100%;height:100%;object-fit:cover;display:block}
 .cam-cadre video.miroir{transform:scaleX(-1)}
 .cam-cadre img.cam-fantome{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.36;pointer-events:none;filter:contrast(1.1)}
 .cam-guides{position:absolute;inset:0;pointer-events:none}
@@ -403,6 +414,30 @@ h3{font-size:16.5px;font-weight:750;letter-spacing:-.25px}
 .ph-slot.actif{box-shadow:inset 0 0 0 2px var(--encre);color:var(--encre)}
 .ph-slot i{display:block;font-style:normal;font-size:11px;font-weight:650;margin-top:2px;color:var(--encre-3)}
 .ph-slot.ok i{color:var(--vert);font-weight:750}
+
+/* Carte « Ton assiette · 14 jours » (MyFitnessPal + CIQUAL + Prévention) */
+.ass-phrase{font-size:15.5px;font-weight:750;color:var(--encre);line-height:1.32;margin-top:8px}
+.ass-leviers{display:grid;gap:8px;margin-top:10px}
+.ass-levier{background:var(--carte-2);border-radius:14px;padding:10px 12px}
+.ass-levier-tete{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:13.5px;font-weight:750;color:var(--encre)}
+.ass-levier-tete span:last-child{font-size:12.5px;font-weight:700;color:var(--encre-2)}
+.ass-levier-conseil{font-size:12.5px;color:var(--encre-2);line-height:1.38;margin-top:3px}
+.ass-ok{font-size:12.5px;font-weight:700;color:var(--vert);margin-top:9px}
+.ass-reperes{display:grid;gap:0;margin-top:6px}
+.ass-rep{padding:9px 0;border-top:1px solid var(--trait);font-size:13px}
+.ass-rep:first-child{border-top:0}
+.ass-rep-l1{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.ass-rep-l1 b{font-weight:700;color:var(--encre)}
+.ass-rep-l1 span{font-weight:700;color:var(--encre-2);white-space:nowrap}
+.ass-rep-l1 span.bon{color:var(--vert)}
+.ass-rep-note{font-size:11.5px;color:var(--encre-2);margin-top:2px;line-height:1.35}
+.ass-zone-texte{width:100%;min-height:108px;border-radius:14px;border:1.5px solid var(--trait);background:var(--carte-2);color:var(--encre);padding:10px 12px;font-size:14px;line-height:1.4;margin-top:8px;resize:vertical}
+.ass-zone-texte:focus{outline:none;border-color:var(--encre);background:var(--carte)}
+.ass-res-liste{display:grid;gap:6px;margin-top:8px}
+.ass-res-item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 11px;border-radius:12px;background:var(--carte-2);text-align:left;width:100%}
+.ass-res-item b{font-size:13.5px;color:var(--encre)}
+.ass-res-item small{font-size:11.5px;color:var(--encre-2)}
+@media (max-width:340px){.bilan-rep3{grid-template-columns:1fr}}
 
 .calendrier{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:4px;margin-top:10px}
 .calendrier i{aspect-ratio:1;border-radius:5px;background:var(--trait);display:block}

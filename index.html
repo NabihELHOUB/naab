@@ -15,7 +15,7 @@
 <link rel="apple-touch-icon" href="img/icone-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Gochi+Hand&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=202612010745">
+<link rel="stylesheet" href="styles.css?v=202612011331">
 </head>
 <body>
 
@@ -81,6 +81,7 @@
     <button id="jour-plus" aria-label="Jour suivant">›</button>
   </div>
   <div class="seance-tete"><h1 id="seance-nom"></h1><div class="fil" id="fil"></div><div class="petit" id="seance-resume"></div></div>
+  <div id="seance-carburant" class="cache"></div>
   <div id="seance-action"></div>
   <div class="liste-exos" id="liste-exos"></div>
 </section>
@@ -123,6 +124,7 @@
   </div>
   <div class="decision" id="n-decision"><div class="squelette" style="height:72px"></div></div>
   <div class="duo" id="n-duo"></div>
+  <div class="carte" id="n-assiette"></div>
   <div class="carte" id="n-macros-carte">
     <div class="rangee-tete">
       <h3>Calories &amp; Macros</h3>
@@ -184,6 +186,7 @@
     <p class="petit" style="margin-top:8px"><b>Force</b> : ce que tu pourrais soulever une seule fois, estimé avec la formule d'Epley (charge × (1 + reps ÷ 30)). Ça permet de comparer 80 kg × 8 et 85 kg × 6.</p>
     <p class="petit" style="margin-top:8px"><b>Semaine complète</b> : tous tes full body prévus faits. Les séances bonus comptent en plus mais ne sont pas obligatoires.</p>
     <p class="petit" style="margin-top:8px"><b>Bilans &amp; Photos IA</b> : un bilan toutes les 5 semaines en prise de masse (3 sem. en sèche). Tes photos face/dos/profil sont recalées automatiquement sur ton squelette (épaules ↔ hanches) sans jamais déformer ta largeur.</p>
+    <p class="petit" style="margin-top:8px"><b>Assiette &amp; MyFitnessPal</b> : tes repas et scans sont enrichis avec la table française ANSES CIQUAL (fibres, minéraux, oméga-3, équilibre sodium/potassium et prévention prise de sang).</p>
     <p class="petit" style="margin-top:8px">Sans réseau à la salle, tes séries attendent dans le téléphone et partent dès que ça revient.</p>
   </div>
   <p class="petit" style="text-align:center;margin-top:14px" id="r-version"></p>
@@ -196,9 +199,12 @@
   <div class="haut"><span class="etape" id="f-etape"></span><button class="btn mini second" id="f-fermer">Fermer</button></div>
   <div class="defile" id="f-defile"></div>
   <div class="pied-feuille" id="f-pied">
-    <div class="ajuste" id="f-ajuste"><button data-d="30" aria-label="Ajouter 30 secondes de repos">+30 s</button><button data-d="-30" aria-label="Enlever 30 secondes de repos">−30 s</button></div>
-    <button class="repos" id="f-repos" aria-label="Minuteur de repos"><span>repos</span><b id="f-repos-v">–</b></button>
-    <button class="ensuite" id="f-suivant"><div style="min-width:0"><div class="t" id="f-suivant-t">ENSUITE</div><div class="n" id="f-suivant-n"></div></div>
+    <div class="repos-groupe" id="f-ajuste">
+      <button type="button" class="aj-btn" data-d="-30" aria-label="Enlever 30 secondes de repos">−30</button>
+      <button type="button" class="repos" id="f-repos" aria-label="Minuteur de repos"><span>repos</span><b id="f-repos-v">–</b></button>
+      <button type="button" class="aj-btn" data-d="30" aria-label="Ajouter 30 secondes de repos">+30</button>
+    </div>
+    <button class="ensuite" id="f-suivant"><div style="min-width:0"><div class="t" id="f-suivant-t">Ensuite</div><div class="n" id="f-suivant-n"></div></div>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
     <button type="button" class="btn principal cache" id="f-action"></button>
   </div>
@@ -211,7 +217,7 @@
   <button data-e="nutrition"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3v8a2 2 0 0 0 2 2v8M11 3v8a2 2 0 0 1-2 2M17 21V3c-2 0-3 2-3 6s1 5 3 5"/></svg>Nutrition</button>
 </nav>
 
-<script src="demo.js?v=202612010745"></script>
-<script src="app.js?v=202612010745"></script>
+<script src="demo.js?v=202612011331"></script>
+<script src="app.js?v=202612011331"></script>
 </body>
 </html>
