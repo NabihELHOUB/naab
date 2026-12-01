@@ -18,8 +18,8 @@ const DEMO_API = (function () {
   if (idxBarre === 6) PROG[6] = 'Full Body 3';
 
   const EXOS = {
-    'Full Body 1': [['Mobilité hanches', '', '', ''], ['Squat', 3, 8, 82.5, '2:30'], ['Tempo Bench', 3, 8, 67.5, '2:30'], ['Traction Pronation', 3, 10, 0, '2:00'], ['RDL', 3, 10, 90, '2:00'], ['Élévations latérales halt.', 3, 14, 10, '1:00']],
-    'Full Body 2': [['Échauffement épaules', '', '', ''], ['Front Squat', 3, 8, 65, '2:30'], ['Ad Press', 3, 9, 47.5, '2:00'], ['Rowing barre', 3, 10, 70, '2:00'], ['Hip Thrust', 3, 10, 110, '2:00'], ['Curl incliné halt.', 3, 12, 12, '1:00']],
+    'Full Body 1': [['Mobilité hanches', '', '', ''], ['Squat', 3, 8, 82.5, '2:30'], ['Tempo Bench', 3, 8, 67.5, '2:30'], ['Traction Pronation', 3, 10, 0, '2:00'], ['RDL', 3, 10, 90, 'Superset'], ['+ Élévations latérales halt.', 3, 14, 10, '1:00']],
+    'Full Body 2': [['Échauffement épaules', '', '', ''], ['Front Squat', 3, 8, 65, '2:30', { video: true }], ['Ad Press', 3, 9, 47.5, '2:00'], ['Row Machine', 2, 12, 75, '2:00', { plus: true }], ['Soko Curl', 2, 12, 30, 'Superset'], ['+ French Press poulie', 2, 12, 45, '2-3min']],
     'Full Body 3': [['Mobilité', '', '', ''], ['Squat', 3, 6, 87.5, '3:00'], ['Bench Press', 3, 7, 75, '2:30'], ['Rowing haltère', 3, 10, 32, '1:30'], ['Dips', 3, 10, 0, '1:30'], ['Leg curl machine', 3, 12, 45, '1:00']],
     'Renfo + Thai': [['Gainage', 3, '45 s', 0, '1:00'], ['Wrist Curl', 3, 15, 20, '1:00'], ['Neck rotation', 2, 15, 0, '0:45'], ['SEANCE BOXE THAI ', '', '', '']]
   };
@@ -30,16 +30,16 @@ const DEMO_API = (function () {
     // En démo, la séance du jour a aussi sa ligne boxe (pour voir les boutons « Faite / Pas y allé »).
     if (date === AUJ && !l.some(x => /boxe/i.test(x[0]))) l = [...l, ['SEANCE BOXE THAI ', '', '', '']];
     const barre = etat === 'barre', passe = etat === 'fait', partiel = etat === 'partiel';
-    const ex = l.map(([n, set, rep, kg, repos], i) => {
+    const ex = l.map(([n, set, rep, kg, repos, opt = {}], i) => {
       if (!set && /boxe/i.test(n)) return { ligne: 10 + i, nom: n, echauffement: false, set: '', rep: '', poids: '', rpe: '', repos: '', objectif: '', remarque: date < AUJ ? '✓ Faite · 1 h · Technique' : '', barre, avant: null, boxe: true, statut_boxe: date < AUJ ? 'faite' : '', type_boxe: date < AUJ ? 'technique' : '' };
       if (!set) return { ligne: 10 + i, nom: n, echauffement: true, set: '', rep: '', poids: '', rpe: '', repos: '', objectif: '', remarque: '', barre, avant: null };
       const r = typeof rep === 'number' ? Array.from({ length: set }, (_, k) => rep + 1 - (k > 1 ? 1 : 0)).join(',') : rep;
-      const rAv = /squat/i.test(n) && !/front/i.test(n) ? '9,9,9' : typeof rep === 'number' ? Array.from({ length: set }, (_, k) => rep - (k > 1 ? 1 : 0)).join(',') : rep;
+      const rAv = opt.plus ? '12+3,11+3' : /squat/i.test(n) && !/front/i.test(n) ? '9,9,9' : typeof rep === 'number' ? Array.from({ length: set }, (_, k) => rep - (k > 1 ? 1 : 0)).join(',') : rep;
       const fait = passe || (partiel && i < 3);
       const kgT = kg ? String(kg).replace('.', ',') : '';
       return {
-        ligne: 10 + i, nom: (i > 3 ? '+ ' : '') + n, echauffement: false, set: String(set),
-        rep: barre ? rAv : (fait ? r : '?'), poids: kgT, rpe: (fait || barre) ? '8' : '', repos,
+        ligne: 10 + i, nom: n, echauffement: false, set: String(set), video: !!opt.video,
+        rep: barre ? rAv : (fait ? (opt.plus ? '12+4,12+3' : r) : '?'), poids: kgT, rpe: opt.plus ? 'Echec + 4' : (fait || barre) ? '8' : '', repos,
         objectif: typeof rep === 'number' ? rep + '-' + (rep + 2) + ' reps' : '', remarque: '', barre,
         avant: { rep: rAv, poids: kgT, rpe: '8', date: jour(-7) }
       };

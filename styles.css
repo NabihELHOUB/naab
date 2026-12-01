@@ -590,3 +590,30 @@ h3{font-size:16.5px;font-weight:750;letter-spacing:-.25px}
 .ph-grille-poses .ph-slot span{display:block;font-size:12.5px}
 .pose-aide{margin-top:10px;font-size:13px;line-height:1.45;color:var(--encre-2);padding:10px 12px;border-radius:14px;background:var(--carte-2)}
 .pose-aide b{color:var(--encre)}
+
+/* ---------- v2.6 : supersets, reps « + après », vidéo demandée ---------- */
+.series-tete.avec-plus,.serie.avec-plus{grid-template-columns:28px 1fr 62px 1fr 52px}
+.serie .in-plus{font-size:18px;color:var(--encre-2)}
+.serie .in-plus::placeholder{font-weight:600}
+.lien-plus{display:block;margin:12px auto 0;font-size:13.5px;font-weight:650;color:var(--encre-2);text-decoration:underline;text-underline-offset:3px;padding:6px 4px;min-height:44px}
+.sup-type{display:inline-block;font-size:11.5px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;padding:3px 9px;border-radius:999px;background:var(--accent);color:var(--accent-encre);margin-bottom:6px}
+.sup-plus{color:var(--encre-3);font-weight:700}
+.sup-aide{font-size:13.5px;color:var(--encre-2);margin-top:6px;line-height:1.4}
+.sup-membre{margin-top:10px;background:var(--carte-2);border-radius:18px;padding:11px 13px}
+.sup-membre-tete{display:flex;align-items:center;gap:9px;font-size:15px}
+.sup-lettre{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--encre);color:var(--fond);font-size:13px;font-weight:800;flex:none}
+.serie .num .sup-lettre{width:28px;height:28px}
+.sup-avant{display:block;font-size:12.5px;color:var(--encre-2);margin-top:6px}
+.sup-avant b{color:var(--encre)}
+.tour-titre{margin:14px 0 0;font-size:12.5px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--encre-2)}
+.tour-titre.fini{color:var(--vert)}
+.sup-etiquette{margin:12px 0 -2px 6px;font-size:12px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--encre-2)}
+.ligne-exo.sup-debut,.ligne-exo.sup-suite{border-left:4px solid var(--accent-trait)}
+.ligne-exo.sup-debut:not(.sup-fin){border-bottom-left-radius:6px;border-bottom-right-radius:6px}
+.ligne-exo.sup-suite{margin-top:-6px!important;border-top-left-radius:6px;border-top-right-radius:6px}
+.ligne-exo.sup-suite:not(.sup-fin){border-bottom-left-radius:6px;border-bottom-right-radius:6px}
+.tag-video{font-weight:700;color:var(--encre)}
+.bandeau-video{margin-top:10px;border-radius:16px;padding:11px 13px;background:var(--carte-2);box-shadow:inset 0 0 0 1.5px var(--accent-trait);display:flex;flex-direction:column;gap:6px;font-size:13px;line-height:1.4;color:var(--encre-2)}
+.bandeau-video b{color:var(--encre);font-size:14px}
+.bandeau-video .btn{align-self:flex-start}
+.aide-plus{margin-top:12px;font-size:12.5px;line-height:1.45;color:var(--encre-2)}.aide-plus b{color:var(--encre)}

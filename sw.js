@@ -1,5 +1,5 @@
 // Garde l'appli elle-même sur le téléphone (elle s'ouvre même sans réseau), sans jamais effacer le cache des photos.
-const V = 'naab-20261201215454';
+const V = 'naab-20261201225105';
 const GARDER = new Set([V, 'naab-photos-v1']);
 const FICHIERS = ['./', 'index.html', 'styles.css', 'app.js', 'demo.js', 'manifest.webmanifest', 'img/perso-buste.jpg', 'img/perso-detoure.png', 'img/avatar.jpg', 'img/icone-180.png', 'img/icone-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(FICHIERS))); self.skipWaiting(); });

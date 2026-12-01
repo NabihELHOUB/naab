@@ -17,7 +17,7 @@ function urlScriptValide(u) {
 })();
 const PARAMS = new URLSearchParams(location.search);
 let DEMO = PARAMS.has('demo') || sessionStorage.getItem('naab_demo') === '1';
-const VERSION = '2.5 · 01/12/2026';
+const VERSION = '2.6 · 01/12/2026';
 const reglages = () => ({ url: localStorage.getItem('naab_url') || '', jeton: localStorage.getItem('naab_jeton') || '' });
 const branche = () => DEMO || !!(reglages().url && reglages().jeton);
 const CLE = k => (DEMO ? 'demo_' : 'naab_') + k;
@@ -488,14 +488,18 @@ function dessinerSeance() {
     $('#b-go').onclick = () => premier ? ouvrirExo(premier.i) : ouvrirBilan();
   }
   let num = 0;
+  const GRP = groupesComplexes(Ttous);
   $('#liste-exos').innerHTML = S.exercices.map((e, i) => {
     if (e.boxe) return '';
+    const g = GRP[i], supCls = g ? (g[0] === i ? ' sup-debut' : ' sup-suite') + (g[g.length - 1] === i ? ' sup-fin' : '') : '';
+    const supLib = g && g[0] === i ? `<div class="sup-etiquette">${nomComplexe(g.length)} · enchaîne sans pause</div>` : '';
+    const vid = e.video ? ' · <span class="tag-video">🎥 vidéo</span>' : '';
     if (!String(e.set).trim()) return `<div class="ligne-exo echauf"><div class="nom">${esc(e.nom)}</div></div>`;
     num++;
     const sousLigne = `${esc(e.set)}${e.poids ? ' × ' + esc(e.poids) + (/^\d/.test(String(e.poids).trim()) ? ' kg' : '') : ' série' + (String(e.set).trim() === '1' ? '' : 's')}`;
     if (e.barre) {
       const repCopie = e.rep && !String(e.rep).includes('?') ? `<div class="obj">copié<b>${esc(e.rep)}</b></div>` : `<div class="obj">copie<b>à venir</b></div>`;
-      return `<button class="ligne-exo copie-barree" data-i="${i}">
+      return `${supLib}<button class="ligne-exo copie-barree${supCls}" data-i="${i}">
         <div class="rond">${num}</div>
         <div style="min-width:0"><div class="nom">${esc(e.nom.replace(/^\+\s*/, ''))}</div><div class="info">${sousLigne}</div></div>
         ${repCopie}
@@ -506,9 +510,9 @@ function dessinerSeance() {
     const objHtml = ok
       ? `<div class="obj"><b>${esc(e.rep)}</b>reps</div>`
       : o ? `<div class="obj ${objCls}">${o.action === 'monter' ? 'monte à' : o.action === 'signaler' ? 'bloqué' : 'bats ça'}<b>${esc(o.court)}</b></div>` : '';
-    return `<button class="ligne-exo ${ok ? 'fini' : ''}" data-i="${i}">
+    return `${supLib}<button class="ligne-exo ${ok ? 'fini' : ''}${supCls}" data-i="${i}">
       <div class="rond">${ok ? '✓' : num}</div>
-      <div style="min-width:0"><div class="nom">${esc(e.nom.replace(/^\+\s*/, ''))}</div><div class="info">${sousLigne}${statutEnvoi(S, e, ok)}</div></div>
+      <div style="min-width:0"><div class="nom">${esc(e.nom.replace(/^\+\s*/, ''))}</div><div class="info">${sousLigne}${vid}${statutEnvoi(S, e, ok)}</div></div>
       ${objHtml}
     </button>`;
   }).join('');
@@ -583,6 +587,8 @@ function dessinBarre(kg) {
 function ouvrirExo(i, deverrouille = false) {
   const S = SEANCE, e = S.exercices[i], T = (S.a_venir || e.barre) ? tousTravailDe(S) : travailDe(S), pos = T.findIndex(x => x.i === i);
   const lectureSeule = !!(e.barre && !deverrouille);
+  const G = !lectureSeule && !S.a_venir ? groupesComplexes(T)[i] : null;
+  if (G) return ouvrirSuperset(G, T);
   if (lectureSeule) {
     const suivL = T[pos + 1];
     configurerPiedFeuille('action', {
@@ -614,9 +620,9 @@ function ouvrirExo(i, deverrouille = false) {
   const cibleReps = o?.reps || '';
   $('#f-etape').textContent = 'Exercice ' + (pos + 1) + ' sur ' + T.length + (lectureSeule ? ' · aperçu copie' : '');
   $('#f-defile').innerHTML = `<h2 class="exo-titre">${esc(e.nom.replace(/^\+\s*/, ''))}</h2>
-    <div>${e.set ? `<span class="pastille">${esc(e.set)} série${String(e.set).trim() === '1' ? '' : 's'}</span>` : ''}${e.rpe ? `<span class="pastille">effort ${esc(e.rpe)}/10</span>` : ''}${e.repos ? `<span class="pastille">repos ${esc(e.repos)}</span>` : ''}${e.objectif ? `<span class="pastille">${esc(e.objectif)}</span>` : ''}</div>
-    ${avisCopie}${bats}${barre}
-    <div class="series-tete"><span>#</span><span>Reps</span><span>Kg</span><span>✓</span></div>
+    <div>${e.set ? `<span class="pastille">${esc(e.set)} série${String(e.set).trim() === '1' ? '' : 's'}</span>` : ''}${e.rpe ? `<span class="pastille">effort ${esc(e.rpe)}${/^\s*\d+([.,]\d+)?\s*$/.test(e.rpe) ? '/10' : ''}</span>` : ''}${e.repos ? `<span class="pastille">repos ${esc(e.repos)}</span>` : ''}${e.objectif ? `<span class="pastille">${esc(e.objectif)}</span>` : ''}</div>
+    ${avisCopie}${videoDemandee(S, e)}${bats}${barre}
+    <div class="series-tete" id="f-series-tete">${teteSeries(false)}</div>
     <div id="f-series"></div>
     ${lectureSeule
       ? `<button type="button" class="btn second mini" id="f-deverrouiller" style="width:100%;margin-top:12px">Déverrouiller pour noter quand même</button>`
@@ -634,6 +640,7 @@ function ouvrirExo(i, deverrouille = false) {
         <p class="aide-effort cache" id="f-aide-effort"><b>Effort /10</b> = combien de reps il te restait. <b>10</b> : plus une seule · <b>9</b> : encore 1 · <b>8</b> : encore 2 · <b>7</b> : encore 3.</p>
         <div class="repere-repos">Repère : 2–3 min lourd · 60–90 s isolation</div>`}
     <div class="etat-envoi" id="f-etat"></div>`;
+  brancherCopier($('#f-defile'));
   dessinerSeriesExo(cibleReps, o);
   if (lectureSeule) {
     $('#f-deverrouiller').onclick = () => ouvrirExo(i, true);
@@ -657,67 +664,233 @@ function ouvrirExo(i, deverrouille = false) {
   ouvrirFeuille();
 }
 
+// ---------- v2.6 : reps en plus après l'échec (« 10+4 »), supersets, vidéo demandée ----------
+// Reps en plus : Lucas note « Echec + 4 » et Nabih écrit « 14+3 » dans la V2.7 (propres + en plus). Les reps propres
+// (avant le +) restent la seule base des objectifs et des records.
+const RE_COMPLEXE = /super\s?set|giant|tri-?set|bi-?set|circuit/i;
+const estPlusNom = n => /^\+/.test(String(n || '').trim());
+const nomSans = n => String(n || '').replace(/^\+\s*/, '').trim();
+// Séries complexes (fiche Lucas 3.2.5) : le nom du superset est dans la colonne Repos et l'exercice suivant commence par « + ».
+function groupesComplexes(T) {
+  const out = {}; let cur = null;
+  T.forEach((x, k) => {
+    const prev = T[k - 1];
+    if (cur && (estPlusNom(x.e.nom) || (prev && RE_COMPLEXE.test(String(prev.e.repos || ''))))) cur.push(x.i); else cur = [x.i];
+    out[x.i] = cur;
+  });
+  Object.keys(out).forEach(i => { if (out[i].length < 2) delete out[i]; });
+  return out;
+}
+const nomComplexe = n => n === 2 ? 'Superset' : n === 3 ? 'Tri-set' : 'Giant set';
+const separerPlus = r => { const s = String(r ?? ''); if (s === '?' || !s) return ['', '']; const i = s.indexOf('+'); return i < 0 ? [s.trim(), ''] : [s.slice(0, i).trim(), s.slice(i + 1).trim()]; };
+const aPlus = e => { const v = lire('plus_' + cle(e.nom)); return v != null ? !!v : (/\+/.test(String(e.rep || '')) || /\+/.test(String(e.avant?.rep || '')) || /[ée]chec\s*\+/i.test(String(e.rpe || ''))); };
+const teteSeries = (plus, sup) => `<span>${sup ? '' : '#'}</span><span>${plus ? 'Propres' : 'Reps'}</span>${plus ? '<span>+ après</span>' : ''}<span>Kg</span><span>✓</span>`;
+function htmlSerie(x, k, o) {
+  const [c, p] = separerPlus(x.rep);
+  const lib = o.lib || ('série ' + (k + 1));
+  return `<div class="serie ${o.plus ? 'avec-plus' : ''} ${o.lect ? 'lecture' : (x.ok ? 'faite' : '')}" data-k="${k}"${o.m != null ? ` data-m="${o.m}"` : ''}><div class="num">${o.etiquette ?? (k + 1)}</div>
+      <input class="in-rep" inputmode="numeric" enterkeyhint="done" ${o.lect ? 'disabled' : ''} aria-label="Reps${o.plus ? ' propres' : ''}, ${esc(lib)}" placeholder="${esc(o.ph)}" value="${esc(c)}">
+      ${o.plus ? `<input class="in-plus" inputmode="numeric" enterkeyhint="done" ${o.lect ? 'disabled' : ''} aria-label="Reps en plus après l'échec, ${esc(lib)}" placeholder="${o.phPlus ? '+' + esc(o.phPlus) : '+'}" value="${esc(p)}">` : ''}
+      <input class="in-kg" inputmode="decimal" enterkeyhint="done" ${o.lect ? 'disabled' : ''} aria-label="Kilos, ${esc(lib)}" value="${esc(o.pd)}">
+      <button class="valider" ${o.lect ? 'disabled' : ''} aria-label="Valider ${esc(lib)}">✓</button></div>`;
+}
+// c = { liste, avant, marquer, redessiner, sauver, apres, kgInputs, nom }
+function brancherSerie(l, x, k, c) {
+  const inR = l.querySelector('.in-rep'), inP = l.querySelector('.in-plus'), inK = l.querySelector('.in-kg');
+  const compo = () => { const r = inR.value.trim().replace(/\s/g, ''), p = inP ? inP.value.replace(/\D/g, '') : ''; return r ? r + (p && +p ? '+' + p : '') : '?'; };
+  inR.addEventListener('input', () => { x.rep = compo(); c.marquer(); });
+  inP?.addEventListener('input', () => { if (inR.value.trim()) x.rep = compo(); c.marquer(); });
+  inK.addEventListener('input', ev => {
+    x.poids = ev.target.value.trim().replace('.', ','); c.marquer();
+    c.liste.forEach((y, m) => { if (m > k && !y.ok) { y.poids = x.poids; const inp = c.kgInputs()[m]; if (inp) inp.value = x.poids; } });
+  });
+  l.querySelector('.valider').onclick = () => {
+    if (x.ok) { x.ok = false; x.rep = '?'; c.marquer(); c.redessiner(); return; }
+    if (!inR.value.trim()) {
+      if (!inR.placeholder) { inR.focus(); toast('Note le nombre de reps'); return; }
+      inR.value = inR.placeholder; x.rep = compo(); c.marquer(); l.classList.add('pre');
+      toast('Tu as fait ' + inR.placeholder + ' reps ? Touche ✓ encore pour valider.'); return;
+    }
+    x.rep = compo(); x.poids = (inK.value.trim() || x.poids).replace('.', ','); x.ok = true; c.marquer();
+    const av = c.avant[k] && fait(c.avant[k].rep) ? c.avant[k] : null;
+    const record = av && ((nombre(x.poids) || 0) > (nombre(av.poids) || 0) || ((nombre(x.poids) || 0) === (nombre(av.poids) || 0) && repsDe(x.rep) > repsDe(av.rep)));
+    c.redessiner();
+    const defaire = () => { x.ok = false; x.rep = '?'; c.marquer(); arreterRepos(); c.redessiner(); c.sauver(); };
+    const quoi = (c.nom ? c.nom + ' ' : 'Série ') + (k + 1);
+    if (record) { c.ligne?.(k)?.classList.add('record'); toast('Record : ' + x.rep + ' × ' + x.poids + ' kg', defaire); vibrer([30, 40, 30]); }
+    else { toast(quoi + ' notée : ' + x.rep + ' × ' + x.poids + ' kg', defaire); vibrer(20); }
+    c.sauver();
+    c.apres(k);
+  };
+}
+function basculerPlus(e, redessiner) {
+  const v = !aPlus(e); garder('plus_' + cle(e.nom), v); redessiner();
+  toast(v ? 'Colonne « + après » ajoutée : reps propres, puis reps en plus après l\'échec' : 'Colonne « + après » retirée');
+}
+const lienPlus = plus => (plus ? `<p class="aide-plus"><b>Propres</b> : reps avec une technique propre, elles seules comptent pour tes objectifs. <b>+ après</b> : reps de triche ou partielles faites après l'échec, quand Lucas l'autorise (« Echec + 4 »). Écrit « 10+4 » dans la V2.7.</p>` : '')
+  + `<button type="button" class="lien lien-plus" id="f-plus-bascule">${plus ? 'Retirer la colonne « + après »' : '+ Reps en plus après l\'échec (ex. 10+4)'}</button>`;
+
+function videoDemandee(S, e) {
+  if (!e.video) return '';
+  const d = S.date.split('-'), jma = `${d[2]}-${d[1]}-${d[0].slice(2)}`;
+  const fichier = nomSans(e.nom).replace(/\s+/g, ' ') + '_' + jma, dossier = `${nomCourt(S.nom) || S.nom} - ${d[2]}/${d[1]}/${d[0].slice(2)}`;
+  return `<div class="bandeau-video"><b>🎥 Lucas veut une vidéo de cet exercice</b>
+    <span>Filme une série de travail, de profil. Dépose-la dans Drive › <i>Vidéos</i> › dossier « ${esc(dossier)} », nommée « ${esc(fichier)} ».</span>
+    <button type="button" class="btn second mini" data-copier="${esc(fichier)}">Copier le nom</button></div>`;
+}
+function brancherCopier(racine) {
+  racine.querySelectorAll('[data-copier]').forEach(b => b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copier); toast('Nom copié : ' + b.dataset.copier); } catch (err) { toast(b.dataset.copier); }
+  });
+}
+
 function dessinerSeriesExo(cibleReps, o) {
   const e = SEANCE.exercices[EXO.i];
-  const lect = !!EXO.lectureSeule;
+  const lect = !!EXO.lectureSeule, plus = !lect && aPlus(e);
   const srcAvant = e.avant || (e.barre && e.rep ? { rep: e.rep, poids: e.poids } : null);
   const avant = srcAvant ? lireSeries(srcAvant.rep, srcAvant.poids, e.set) : [];
-  $('#f-series').innerHTML = EXO.series.map((x, k) => {
-    const ph = cibleReps || repsDe(avant[k]?.rep) || '';
-    const pd = x.poids || (o?.action === 'monter' ? fr(o.poids, 2) : '');
-    return `<div class="serie ${lect ? 'lecture' : (x.ok ? 'faite' : '')}" data-k="${k}"><div class="num">${k + 1}</div>
-      <input class="in-rep" inputmode="numeric" enterkeyhint="done" ${lect ? 'disabled' : ''} aria-label="Reps de la série ${k + 1}" placeholder="${esc(ph)}" value="${x.rep === '?' ? '' : esc(x.rep)}">
-      <input class="in-kg" inputmode="decimal" enterkeyhint="done" ${lect ? 'disabled' : ''} aria-label="Kilos de la série ${k + 1}" value="${esc(pd)}">
-      <button class="valider" ${lect ? 'disabled' : ''} aria-label="Valider la série ${k + 1}">✓</button></div>`;
-  }).join('');
+  const tete = $('#f-series-tete'); if (tete) { tete.className = 'series-tete' + (plus ? ' avec-plus' : ''); tete.innerHTML = teteSeries(plus); }
+  $('#f-series').innerHTML = EXO.series.map((x, k) => htmlSerie(x, k, {
+    lect, plus, ph: cibleReps || repsDe(avant[k]?.rep) || '', phPlus: separerPlus(avant[k]?.rep)[1],
+    pd: x.poids || (o?.action === 'monter' ? fr(o.poids, 2) : '')
+  })).join('') + (lect ? '' : lienPlus(plus));
   if (lect) return;
+  const redessiner = () => dessinerSeriesExo(cibleReps, o);
+  $('#f-plus-bascule').onclick = () => basculerPlus(e, redessiner);
   $$('#f-series .serie').forEach(l => {
-    const k = +l.dataset.k, x = EXO.series[k];
-    l.querySelector('.in-rep').addEventListener('input', ev => { x.rep = ev.target.value.trim() || '?'; EXO.modifie = true; });
-    l.querySelector('.in-kg').addEventListener('input', ev => {
-      x.poids = ev.target.value.trim().replace('.', ','); EXO.modifie = true;
-      EXO.series.forEach((y, m) => { if (m > k && !y.ok) { y.poids = x.poids; const inp = $$('#f-series .in-kg')[m]; if (inp) inp.value = x.poids; } });
+    const k = +l.dataset.k;
+    brancherSerie(l, EXO.series[k], k, {
+      liste: EXO.series, avant, marquer: () => { EXO.modifie = true; }, redessiner, sauver: () => sauverExo(EXO.i, true),
+      apres: () => { if (EXO.series.some(y => !y.ok)) lancerRepos(); },
+      kgInputs: () => $$('#f-series .in-kg'), ligne: m => $$('#f-series .serie')[m]
     });
-    l.querySelector('.valider').onclick = () => {
-      if (x.ok) { x.ok = false; x.rep = '?'; EXO.modifie = true; dessinerSeriesExo(cibleReps, o); return; }
-      const inp = l.querySelector('.in-rep'), kgInp = l.querySelector('.in-kg');
-      if (!inp.value.trim()) {
-        if (!inp.placeholder) { inp.focus(); toast('Note le nombre de reps'); return; }
-        inp.value = inp.placeholder; x.rep = inp.placeholder; EXO.modifie = true; l.classList.add('pre');
-        toast('Tu as fait ' + inp.placeholder + ' reps ? Touche ✓ encore pour valider.'); return;
+  });
+}
+
+// ---------- Superset : une seule page, séries rangées par tour (A1, B1, repos, A2, B2…) ----------
+function ouvrirSuperset(G, T) {
+  const S = SEANCE, lettres = 'ABCDEF';
+  const posD = T.findIndex(x => x.i === G[0]), posF = T.findIndex(x => x.i === G[G.length - 1]);
+  configurerPiedFeuille('exo');
+  EXO = {
+    i: G[0], sup: G, modifie: false,
+    membres: G.map((i, mi) => {
+      const e = S.exercices[i], o = objectif(e, S.nom);
+      const series = lireSeries(e.rep, e.poids, e.set).map(x => ({ ...x, ok: fait(x.rep) }));
+      if (o?.action === 'monter' && !series.some(x => x.ok)) series.forEach(x => { x.poids = o.poidsTxt || fr(o.poids, 2); });
+      return { i, e, o, series, modifie: false, lettre: lettres[mi] || String(mi + 1), avant: e.avant ? lireSeries(e.avant.rep, e.avant.poids, e.set) : [] };
+    })
+  };
+  const M = EXO.membres, dernier = M[M.length - 1].e, type = nomComplexe(G.length);
+  const tours = Math.max(...M.map(m => m.series.length));
+  $('#f-etape').textContent = `Exercices ${posD + 1} et ${posF + 1} sur ${T.length} · ${type.toLowerCase()}`;
+  $('#f-defile').innerHTML = `<div class="sup-type">${type}</div>
+    <h2 class="exo-titre">${M.map(m => esc(nomSans(m.e.nom))).join(' <span class="sup-plus">+</span> ')}</h2>
+    <p class="sup-aide">Enchaîne ${M.map(m => '<b>' + m.lettre + '</b>').join(' puis ')} sans pause, puis repos${dernier.repos && !RE_COMPLEXE.test(dernier.repos) ? ' ' + esc(dernier.repos) : ''}. ${tours} tour${tours > 1 ? 's' : ''}.</p>
+    ${M.map((m, mi) => {
+      const av = m.e.avant ? `<span class="sup-avant">dernière fois <b>${esc(m.e.avant.rep)}</b> ${esc(m.e.avant.poids)}${/^\d/.test(String(m.e.avant.poids || '').trim()) ? ' kg' : ''}</span>` : '';
+      return `<div class="sup-membre"><div class="sup-membre-tete"><span class="sup-lettre">${m.lettre}</span><b>${esc(nomSans(m.e.nom))}</b></div>
+        <div>${m.e.set ? `<span class="pastille">${esc(m.e.set)} série${String(m.e.set).trim() === '1' ? '' : 's'}</span>` : ''}${m.e.rpe && !fait(m.e.rep) ? `<span class="pastille">effort ${esc(m.e.rpe)}${/^\s*\d+([.,]\d+)?\s*$/.test(m.e.rpe) ? '/10' : ''}</span>` : ''}${m.o ? `<span class="pastille ${m.o.action === 'monter' ? 'monter' : m.o.action === 'signaler' ? 'signaler' : ''}">${esc(m.o.grand)}</span>` : ''}</div>
+        ${av}${videoDemandee(S, m.e)}</div>`;
+    }).join('')}
+    <div class="series-tete" id="f-series-tete"></div>
+    <div id="f-series"></div>
+    <div class="champs-exo sup-champs">${M.map((m, mi) => `
+      <div>
+        <div class="champ-entete"><label for="f-rpe-${mi}">Effort ${m.lettre} /10</label></div>
+        <input id="f-rpe-${mi}" inputmode="decimal" placeholder="ex. 8" value="${esc(m.e.rpe && fait(m.e.rep) ? m.e.rpe : '')}">
+      </div>
+      <div>
+        <div class="champ-entete"><label for="f-rem-${mi}">Remarque ${m.lettre}</label></div>
+        <textarea id="f-rem-${mi}" rows="1" placeholder="Réglage, sensations…">${esc(m.e.remarque)}</textarea>
+      </div>`).join('')}
+    </div>
+    <div class="etat-envoi" id="f-etat"></div>`;
+  brancherCopier($('#f-defile'));
+  M.forEach((m, mi) => ['#f-rpe-' + mi, '#f-rem-' + mi].forEach(s => $(s).addEventListener('input', () => { m.modifie = true; EXO.modifie = true; })));
+  dessinerSeriesSuperset();
+  const suiv = T[posF + 1];
+  $('#f-suivant-t').textContent = suiv ? 'Ensuite' : 'Dernier exercice';
+  $('#f-suivant-n').textContent = suiv ? nomSans(suiv.e.nom) : 'Terminer la séance';
+  $('#f-suivant').onclick = () => { if (EXO && EXO.modifie) sauverExo(EXO.i); if (suiv) ouvrirExo(suiv.i); else { fermerFeuille(); ouvrirBilan(); } };
+  EXO.cleRepos = 'repos_' + nomSans(dernier.nom).toLowerCase();
+  EXO.repos = lire(EXO.cleRepos) || repEnSec(RE_COMPLEXE.test(dernier.repos || '') ? '' : dernier.repos);
+  majRepos();
+  $('#f-repos').onclick = () => finRepos > Date.now() ? arreterRepos() : lancerRepos();
+  $('#f-defile').scrollTop = 0;
+  ouvrirFeuille();
+}
+function dessinerSeriesSuperset() {
+  const M = EXO.membres, tours = Math.max(...M.map(m => m.series.length));
+  const plus = M.some(m => aPlus(m.e));
+  const tete = $('#f-series-tete'); tete.className = 'series-tete sup' + (plus ? ' avec-plus' : ''); tete.innerHTML = teteSeries(plus, true);
+  let h = '';
+  for (let t = 0; t < tours; t++) {
+    const fini = M.every(m => !m.series[t] || m.series[t].ok);
+    h += `<div class="tour-titre ${fini ? 'fini' : ''}">Tour ${t + 1}${fini ? ' ✓' : ''}</div>`;
+    M.forEach((m, mi) => {
+      const x = m.series[t]; if (!x) return;
+      h += htmlSerie(x, t, {
+        plus, m: mi, etiquette: `<span class="sup-lettre">${m.lettre}</span>`, lib: nomSans(m.e.nom) + ', tour ' + (t + 1),
+        ph: m.o?.reps || repsDe(m.avant[t]?.rep) || '', phPlus: separerPlus(m.avant[t]?.rep)[1],
+        pd: x.poids || (m.o?.action === 'monter' ? fr(m.o.poids, 2) : '')
+      });
+    });
+  }
+  $('#f-series').innerHTML = h + lienPlus(plus);
+  $('#f-plus-bascule').onclick = () => { const v = !plus; M.forEach(m => garder('plus_' + cle(m.e.nom), v)); dessinerSeriesSuperset(); toast(v ? 'Colonne « + après » ajoutée' : 'Colonne « + après » retirée'); };
+  $$('#f-series .serie').forEach(l => {
+    const mi = +l.dataset.m, t = +l.dataset.k, m = M[mi];
+    brancherSerie(l, m.series[t], t, {
+      liste: m.series, avant: m.avant, nom: m.lettre, marquer: () => { m.modifie = true; EXO.modifie = true; },
+      redessiner: dessinerSeriesSuperset, sauver: () => sauverExo(EXO.i, true),
+      kgInputs: () => $$(`#f-series .serie[data-m="${mi}"] .in-kg`), ligne: k => $(`#f-series .serie[data-m="${mi}"][data-k="${k}"]`),
+      apres: k => {
+        const reste = M.findIndex((y, j) => y.series[k] && !y.series[k].ok);
+        if (reste < 0) {
+          if (M.some(y => y.series.some(s => !s.ok))) { lancerRepos(); toast('Tour ' + (k + 1) + ' fini : repos'); }
+          return;
+        }
+        arreterRepos();
+        const inp = $(`#f-series .serie[data-m="${reste}"][data-k="${k}"] .in-rep`);
+        if (inp) { inp.scrollIntoView({ block: 'center', behavior: 'smooth' }); toast('Enchaîne : ' + M[reste].lettre + ' · ' + nomSans(M[reste].e.nom)); }
       }
-      const r = inp.value.trim();
-      x.rep = r.replace(/\s/g, ''); x.poids = (kgInp.value.trim() || x.poids).replace('.', ','); x.ok = true; EXO.modifie = true;
-      const av = avant[k] && fait(avant[k].rep) ? avant[k] : null;
-      const record = av && ((nombre(x.poids) || 0) > (nombre(av.poids) || 0) || ((nombre(x.poids) || 0) === (nombre(av.poids) || 0) && repsDe(x.rep) > repsDe(av.rep)));
-      dessinerSeriesExo(cibleReps, o);
-      const defaire = () => { x.ok = false; x.rep = '?'; EXO.modifie = true; arreterRepos(); dessinerSeriesExo(cibleReps, o); sauverExo(EXO.i, true); };
-      if (record) { $$('#f-series .serie')[k]?.classList.add('record'); toast('Record : ' + x.rep + ' × ' + x.poids + ' kg', defaire); vibrer([30, 40, 30]); }
-      else { toast('Série ' + (k + 1) + ' notée : ' + x.rep + ' × ' + x.poids + ' kg', defaire); vibrer(20); }
-      sauverExo(EXO.i, true);
-      if (EXO.series.some(y => !y.ok)) lancerRepos();
-    };
+    });
   });
 }
 
 async function sauverExo(i, silencieux) {
-  const S = SEANCE, e = S.exercices[i], ex = EXO && EXO.i === i ? EXO : null;
+  if (EXO && EXO.sup && EXO.sup.includes(i)) {
+    const M = EXO.membres;
+    for (let mi = 0; mi < M.length; mi++) {
+      const m = M[mi]; if (!m.modifie) continue;
+      await envoyerExo(m.i, m, m.series, $('#f-rpe-' + mi)?.value.trim() || '', $('#f-rem-' + mi)?.value ?? m.e.remarque ?? '', true);
+    }
+    if (EXO) EXO.modifie = EXO.membres.some(m => m.modifie);
+    if (!silencieux) dessinerAccueil();
+    return;
+  }
+  const ex = EXO && EXO.i === i ? EXO : null;
   if (!ex || !ex.modifie) return;
-  const series = ex.series.map(x => ({ rep: x.ok ? x.rep : '?', poids: x.poids, g: x.g }));
+  await envoyerExo(i, ex, ex.series, $('#f-rpe')?.value.trim() || '', $('#f-rem')?.value || '', silencieux);
+}
+async function envoyerExo(i, ex, seriesSrc, rpe, rem, silencieux) {
+  const S = SEANCE, e = S.exercices[i];
+  const series = seriesSrc.map(x => ({ rep: x.ok ? x.rep : '?', poids: x.poids, g: x.g }));
   const { rep, poids } = ecrireSeries(series, e.poids);
-  const rpe = $('#f-rpe')?.value.trim() || '', rem = $('#f-rem')?.value || '';
   const envoi = { date: S.date, ligne: e.ligne, nom: e.nom, rep, poids, remarque: rem };
   if (rpe) envoi.rpe = rpe;
   if (rep === e.rep && poids === e.poids && rem === (e.remarque || '') && (!rpe || rpe === e.rpe)) { ex.modifie = false; return; }
   Object.assign(e, { rep, poids, remarque: rem }); if (rpe) e.rpe = rpe; if (series.some(x => x.rep !== '?')) e.barre = false;
   garder('seance_' + S.date, S); ex.modifie = false;
+  const ici = () => EXO && (EXO.i === i || (EXO.sup && EXO.sup.includes(i)));
   const etat = $('#f-etat'); if (etat) { etat.className = 'etat-envoi'; etat.textContent = 'Enregistrement…'; }
   clearTimeout(sauveMinuteur);
   try {
     const r = await appel('ecrire', envoi);
     if (r.exercice) Object.assign(e, r.exercice);
     garder('seance_' + S.date, S);
-    if ($('#f-etat') && EXO && EXO.i === i) { $('#f-etat').className = 'etat-envoi ok'; $('#f-etat').textContent = DEMO ? '✓ Gardé en mode exemple' : '✓ Écrit dans la V2.7'; sauveMinuteur = setTimeout(() => { if ($('#f-etat')) $('#f-etat').textContent = ''; }, 2500); }
+    if ($('#f-etat') && ici()) { $('#f-etat').className = 'etat-envoi ok'; $('#f-etat').textContent = DEMO ? '✓ Gardé en mode exemple' : '✓ Écrit dans la V2.7'; sauveMinuteur = setTimeout(() => { if ($('#f-etat')) $('#f-etat').textContent = ''; }, 2500); }
   } catch (err) {
     if (/refuse|introuvable|change|reconnue|branché/.test(err.message)) { if ($('#f-etat')) { $('#f-etat').className = 'etat-envoi err'; $('#f-etat').textContent = err.message; } }
     else { const f = file().filter(x => !(x.date === envoi.date && x.ligne === envoi.ligne)); f.push(envoi); ecrireFile(f); if ($('#f-etat')) { $('#f-etat').className = 'etat-envoi err'; $('#f-etat').textContent = 'Hors ligne : gardé dans le téléphone.'; } }
