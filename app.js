@@ -7,11 +7,12 @@
   const p = new URLSearchParams(location.hash.slice(1));
   if (p.get('u')) localStorage.setItem('naab_url', p.get('u'));
   if (p.get('j')) localStorage.setItem('naab_jeton', p.get('j'));
+  if (p.get('u') && p.get('j')) sessionStorage.removeItem('naab_demo');
   history.replaceState(null, '', location.pathname + location.search);
 })();
 const PARAMS = new URLSearchParams(location.search);
 let DEMO = PARAMS.has('demo') || sessionStorage.getItem('naab_demo') === '1';
-const VERSION = '2.1 · 30/11/2026';
+const VERSION = '2.3 · 01/12/2026';
 const reglages = () => ({ url: localStorage.getItem('naab_url') || '', jeton: localStorage.getItem('naab_jeton') || '' });
 const branche = () => DEMO || !!(reglages().url && reglages().jeton);
 const CLE = k => (DEMO ? 'demo_' : 'naab_') + k;
@@ -111,6 +112,7 @@ document.addEventListener('click', e => {
 });
 $('#b-reglages').onclick = () => aller('reglages');
 $('#b-objectifs').onclick = () => ouvrirObjectifs();
+$('#b-nouveau-bilan').onclick = () => ouvrirNouveauBilan('mens');
 
 // ---------- Données & Cibles (compatibles cache v5 et backend v6) ----------
 let A = null, R = null, jourChoisi = AUJ;
@@ -222,7 +224,7 @@ function dessinerAccueil() {
   $('#salut').innerHTML = salut; $('#quoi').innerHTML = quoi;
   $('#b-seance-jour').textContent = bouton;
   $('#b-seance-jour').onclick = () => { if (!cible) return aller('progres'); jourChoisi = cible; aller('seance'); };
-  dessinerSemaine(); dessinerTuiles(); dessinerMot(); dessinerRegularite();
+  dessinerSemaine(); dessinerTuiles(); dessinerRappelBilan(); dessinerMot(); dessinerRegularite();
   const lu = A.lu_le ? new Date(A.lu_le) : null;
   $('#maj').textContent = (lu ? 'Mis à jour à ' + lu.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '') + (DEMO ? ' · mode exemple' : '');
 }
@@ -498,6 +500,7 @@ function configurerPiedFeuille(mode, opts = {}) {
 function ouvrirFeuille() { feuilleOuverte = true; $('#feuille').classList.add('ouverte'); $('#feuille-fond').classList.add('ouverte'); document.body.style.overflow = 'hidden'; }
 function fermerFeuille() {
   if (EXO && EXO.modifie) sauverExo(EXO.i);
+  arreterCameraBilan();
   feuilleOuverte = false; EXO = null;
   $('#feuille').classList.remove('ouverte'); $('#feuille-fond').classList.remove('ouverte');
   document.body.style.overflow = '';
@@ -749,13 +752,120 @@ const jourNum = d => Math.round(deIso(d) / 864e5);
 // PROGRÈS
 // =====================================================================================
 let periode = 90, vueP = 'face', toursTout = false;
+let modePhoto = 'balayage', recalageIA = true, splitPhoto = 0.5, opaciteSuper = 0.55, phAvant = null, phApres = null;
+let fluxBilan = null, minuteurCam = null, cameraAvant = true, poseDetecteurProm = null;
 $$('#pp-periode button').forEach(b => b.onclick = () => { periode = +b.dataset.j; $$('#pp-periode button').forEach(x => x.classList.toggle('actif', x === b)); dessinerPoids(); });
 
 function dessinerProgres() {
   if (!R) { $('#p-force').innerHTML = '<div class="squelette" style="height:112px"></div><div class="squelette" style="height:112px"></div>'; return; }
   const p = R.poids || []; if (p.length) $('#progres-sous').textContent = 'Depuis ' + MOIS[deIso(p[0][0]).getMonth()] + ' ' + deIso(p[0][0]).getFullYear();
-  dessinerPoids(); dessinerForce(); dessinerTours(); dessinerPhotos(); dessinerRegulProgres();
+  dessinerPoids(); dessinerForce(); dessinerBilanPhysique(); dessinerTours(); dessinerPhotos(); dessinerRegulProgres();
 }
+
+function bilanPhysique() {
+  if (R?.bilan_physique?.bilans?.length) return R.bilan_physique;
+  const M = (R?.mensurations || []).filter(m => m.date <= AUJ);
+  if (!M.length) return null;
+  const H = 182, P = R?.poids || [];
+  const bilans = M.map(m => {
+    const pr = P.length ? P.reduce((best, x) => Math.abs(ecartJours(x[0], m.date)) < Math.abs(ecartJours(best[0], m.date)) ? x : best, P[0]) : null;
+    const ec = pr ? Math.abs(ecartJours(pr[0], m.date)) : 999;
+    const kgBrut = pr && ec <= 4 ? pr[1] : null, kgLisse = pr && ec <= 7 ? pr[2] : null;
+    const whtr = m.taille ? Math.round((m.taille / H) * 1000) / 1000 : null;
+    const vtaper = m.epaules && m.taille ? Math.round((m.epaules / m.taille) * 100) / 100 : null;
+    const bf_rfm = m.taille ? Math.round((64 - 20 * (H / m.taille)) * 10) / 10 : null;
+    return { ...m, poids_brut: kgBrut, poids_lisse: kgLisse, whtr, vtaper, bf_rfm, biais_cou_navy: m.cou > 34.3 ? 3.2 : 0 };
+  });
+  const der = bilans[bilans.length - 1], cad = R?.phase === 'seche' ? 21 : 35;
+  const proch = decaler(der.date, cad), rest = ecartJours(AUJ, proch);
+  let comp = bilans[0].date;
+  for (let i = bilans.length - 2; i >= 0; i--) if (ecartJours(bilans[i].date, der.date) >= 42) { comp = bilans[i].date; break; }
+  return {
+    hauteur_cm: H,
+    seuils_bruit: { taille: 0.8, hanches: 0.8, epaules: 1.0, poitrine: 1.0, bras: 0.5, avant_bras: 0.5, cuisses: 1.0, mollets: 0.5, cou: 0.5 },
+    echeance: { dernier_date: der.date, jours_ecoules: ecartJours(der.date, AUJ), cadence_jours: cad, prochain_date: proch, jours_restants: rest, statut: rest <= 0 ? 'a_faire' : rest <= 5 ? 'bientot' : 'ok', alerte_active: false, date_comparaison_conseillee: comp, raison: 'Prise de masse propre : un bilan toutes les 5 semaines (35 j).' },
+    bilans
+  };
+}
+
+function dessinerRappelBilan() {
+  const el = $('#rappel-bilan'); if (!el) return;
+  const ech = bilanPhysique()?.echeance;
+  if (!ech || ech.statut === 'ok') { el.classList.add('cache'); el.innerHTML = ''; return; }
+  const retard = ech.jours_restants <= 0;
+  el.classList.remove('cache');
+  el.innerHTML = `<button type="button" class="rappel-bilan" id="b-rappel-bilan">
+    <div><b>${retard ? 'Bilan physique à faire' : 'Bilan physique dans ' + ech.jours_restants + ' j'}</b>
+    <span>Mensurations à jeun + 3 photos (dernier le ${esc(court(ech.dernier_date))})</span></div>
+    <span class="chev" aria-hidden="true">›</span></button>`;
+  $('#b-rappel-bilan').onclick = () => ouvrirNouveauBilan('mens');
+}
+
+function dessinerBilanPhysique() {
+  const box = $('#p-bilan'); if (!box) return;
+  const bp = bilanPhysique();
+  if (!bp || !bp.bilans.length) {
+    $('#p-bilan-date').textContent = '';
+    box.innerHTML = `<p class="petit">Pose ton premier bilan (mensurations à jeun + 3 photos face/dos/profil).</p>
+      <div class="bilan-pied"><button type="button" class="btn principal mini" id="b-bp-premier">Démarrer un bilan</button></div>`;
+    $('#b-bp-premier').onclick = () => ouvrirNouveauBilan('mens');
+    return;
+  }
+  const der = bp.bilans[bp.bilans.length - 1], ech = bp.echeance;
+  $('#p-bilan-date').textContent = 'dernier ' + court(der.date);
+  const semCad = Math.round((ech.cadence_jours || 35) / 7);
+  const prochTxt = ech.statut === 'a_faire' ? 'Bilan à faire maintenant' : `Prochain bilan : ${court(ech.prochain_date)}`;
+  const sousCls = ech.statut === 'a_faire' || ech.alerte_active ? 'alerte' : ech.statut === 'bientot' ? '' : 'bon';
+  const sousTxt = ech.statut === 'a_faire'
+    ? `Dernier il y a ${ech.jours_ecoules} j · rythme conseillé ${semCad} sem.`
+    : `Dans ${ech.jours_restants} j · rythme ${semCad} sem.${ech.alerte_active ? ' (contrôle rapproché)' : ''}`;
+  box.innerHTML = `<div class="bilan-tete">
+      <div><div class="bilan-proch">${esc(prochTxt)}</div><div class="bilan-sous ${sousCls}">${esc(sousTxt)}</div></div>
+      <button type="button" class="info-btn" id="b-info-bilan" aria-label="Règles de bilan et méthode IA">ⓘ</button>
+    </div>
+    <div class="bilan-rep3">
+      <div class="bilan-tuile"><span class="k">Taille / Haut.</span><span class="v">${der.whtr != null ? fr(der.whtr, 2) : '–'}</span><span class="s">sain &lt; 0,44</span></div>
+      <div class="bilan-tuile"><span class="k">V-Taper</span><span class="v">${der.vtaper != null ? fr(der.vtaper, 2) : '–'}</span><span class="s">épaules / taille</span></div>
+      <div class="bilan-tuile"><span class="k">Gras estimé</span><span class="v">${der.bf_rfm != null ? '~' + fr(der.bf_rfm, 1) + '%' : '–'}</span><span class="s">RFM · nombril</span></div>
+    </div>
+    <div class="bilan-pied">
+      <button type="button" class="btn second mini" id="b-bp-mens">+ Mensurations</button>
+      <button type="button" class="btn second mini" id="b-bp-photos">+ Photos (3 vues)</button>
+    </div>`;
+  $('#b-info-bilan').onclick = ouvrirGuideBilan;
+  $('#b-bp-mens').onclick = () => ouvrirNouveauBilan('mens');
+  $('#b-bp-photos').onclick = () => ouvrirNouveauBilan('photos');
+}
+
+function ouvrirGuideBilan() {
+  const bp = bilanPhysique(), ech = bp?.echeance, der = bp?.bilans?.slice(-1)[0];
+  EXO = null;
+  $('#f-etape').textContent = 'Méthode · Bilans & Photos IA';
+  $('#f-defile').innerHTML = `<h2 class="exo-titre">Comment réussir et lire tes bilans</h2>
+    <div class="carte">
+      <h3>Quand faire un bilan ?</h3>
+      <p class="petit" style="margin-top:6px">${esc(ech?.raison || 'Toutes les 5 semaines en prise de masse, 3 semaines en sèche.')} Un mètre ruban a une marge d'erreur naturelle de <b>±0,5 à 0,8 cm</b> : mesurer chaque semaine ne lit que l'eau et le transit.</p>
+      <p class="petit" style="margin-top:6px"><b>Règle Denis en cas de hausse</b> : si la taille prend +1,5 cm sur un seul bilan alors que la force monte, on ne coupe pas les calories tout de suite — on refait un contrôle à 3 semaines.</p>
+    </div>
+    <div class="carte">
+      <h3>Protocole officiel mètre ruban</h3>
+      <p class="petit" style="margin-top:6px">Le matin <b>à jeun après passage aux toilettes</b>, à froid (zéro congestion).</p>
+      <p class="petit" style="margin-top:6px"><b>2 seules mesures contractées</b> : <b>Bras</b> (levé parallèle au sol, biceps contracté au pic) et <b>Avant-bras</b> (bras tendu, poing serré).</p>
+      <p class="petit" style="margin-top:6px"><b>7 mesures relâchées</b> : <b>Taille au nombril</b> (sans rentrer le ventre), Hanches (plus large de face), Poitrine (ligne tétons sans gonfler), Épaules (sous clavicules, bras le long), Cuisses (5 cm sous pli fessier), Mollets (talon posé), Cou (sous pomme d'Adam).</p>
+    </div>
+    <div class="carte">
+      <h3>Pourquoi le gras est calculé en RFM (et pas US Navy) ?</h3>
+      <p class="petit" style="margin-top:6px">Ton cou a gagné du muscle avec le renforcement cervical${der?.cou ? ` (<b>${fr(der.cou, 1)} cm</b>)` : ''}. Dans la formule militaire US Navy, un cou épais fait croire à tort que tu es ${der?.biais_cou_navy ? `<b>${fr(der.biais_cou_navy, 1)} points plus sec</b>` : 'beaucoup plus sec'} que la réalité. La formule médicale <b>RFM</b> (hauteur / tour de nombril) n'a aucun biais lié au cou.</p>
+    </div>
+    <div class="carte">
+      <h3>Recalage photo IA sans déformer</h3>
+      <p class="petit" style="margin-top:6px">Même dans la même pièce, tu es parfois 15 cm plus près ou décalé sur le côté. L'appli repère le centre de tes <b>épaules</b> et de tes <b>hanches</b>, aligne ta colonne à la même taille et égalise la lumière du torse — <b>sans jamais étirer l'image en largeur</b> : chaque millimètre gagné aux épaules ou perdu à la taille reste 100 % réel.</p>
+    </div>`;
+  configurerPiedFeuille('action', { texte: 'Compris', second: true, action: fermerFeuille });
+  $('#f-defile').scrollTop = 0;
+  ouvrirFeuille();
+}
+
 
 function dessinerPoids() {
   const tout = R?.poids || []; if (!tout.length) return;
@@ -831,10 +941,17 @@ function ouvrirDetailExo(k) {
 }
 
 function lisser(l, a = .25) { let v = null; return l.map(([x, y]) => { v = v == null ? y : v + a * (y - v); return [x, v]; }); }
-// 4 mensurations clés d'abord (Taille, Bras, Poitrine, Cuisses), puis le reste pliable
+// 4 mensurations clés d'abord (Taille, Bras, Poitrine, Cuisses), puis le reste pliable — avec guide Denis en 1 ligne
 const TOURS = [
-  ['taille', 'Taille', -1], ['bras', 'Bras', 1], ['poitrine', 'Poitrine', 1], ['cuisses', 'Cuisses', 1],
-  ['epaules', 'Épaules', 1], ['hanches', 'Hanches', 1], ['avant_bras', 'Avant-bras', 1], ['mollets', 'Mollets', 1], ['cou', 'Cou', 1]
+  ['taille', 'Taille', -1, 'Au nombril, ventre relâché (sans rentrer)'],
+  ['bras', 'Bras', 1, 'Bras levé parallèle au sol, biceps contracté'],
+  ['poitrine', 'Poitrine', 1, 'Ligne des tétons, sans gonfler les poumons'],
+  ['cuisses', 'Cuisses', 1, '5 cm sous le pli fessier, debout relâché'],
+  ['epaules', 'Épaules', 1, 'Sous les clavicules, bras le long du corps'],
+  ['hanches', 'Hanches', 1, 'Point le plus large vu de face, relâché'],
+  ['avant_bras', 'Avant-bras', 1, 'Bras tendu, poing serré (contracté)'],
+  ['mollets', 'Mollets', 1, 'Debout talon posé au sol, relâché'],
+  ['cou', 'Cou', 1, 'Juste sous la pomme d\'Adam, relâché']
 ];
 function dessinerTours() {
   const M = (R?.mensurations || []).filter(m => m.date <= AUJ);
@@ -858,9 +975,21 @@ function dessinerTours() {
   if (btn) btn.onclick = () => { toursTout = !toursTout; dessinerTours(); };
 }
 
+// =====================================================================================
+// STUDIO PHOTOS IA : Recalage 4-DOF Procrustes (épaules ↔ hanches) + Verdict croisé
+// =====================================================================================
 const PHOTOS_CACHE = 'naab-photos-v1';
+const DEMO_URLS = new Map(), IMG_MEM = new Map();
 async function photoUrl(nom) {
-  if (DEMO) return null;
+  if (DEMO) {
+    if (DEMO_URLS.has(nom)) return DEMO_URLS.get(nom);
+    try {
+      const r = await appel('photo', { nom });
+      const bin = Uint8Array.from(atob(r.base64), ch => ch.charCodeAt(0));
+      const u = URL.createObjectURL(new Blob([bin], { type: r.type || 'image/jpeg' }));
+      DEMO_URLS.set(nom, u); return u;
+    } catch (e) { return null; }
+  }
   try {
     const c = await caches.open(PHOTOS_CACHE), url = '/photo/' + nom, vu = await c.match(url);
     if (vu) return URL.createObjectURL(await vu.blob());
@@ -869,24 +998,649 @@ async function photoUrl(nom) {
     await c.put(url, new Response(blob)); return URL.createObjectURL(blob);
   } catch (e) { return null; }
 }
+async function chargerImageObjet(nom) {
+  const cleMem = (DEMO ? 'd:' : 'r:') + nom;
+  if (IMG_MEM.has(cleMem)) return IMG_MEM.get(cleMem);
+  const u = await photoUrl(nom);
+  if (!u) return null;
+  const img = await new Promise(res => {
+    const im = new Image();
+    im.onload = () => res(im);
+    im.onerror = () => res(null);
+    im.src = u;
+  });
+  if (img) IMG_MEM.set(cleMem, img);
+  return img;
+}
+
+// Transformation de similarité 4-DOF (translation + rotation légère + échelle UNIFORME sx = sy) :
+// verrouille centre_epaules sur (0.50, 0.24) et centre_hanches sur (0.50, 0.52) sans JAMAIS étirer la largeur.
+function rendrePhotoAlignee(img, meta, opts = {}) {
+  const W = opts.W || 540, H = opts.H || 900;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  if (!img) return cv;
+  const iw = img.naturalWidth || img.width || W, ih = img.naturalHeight || img.height || H;
+  const cover = Math.max(W / iw, H / ih);
+  const gain = opts.gain && Math.abs(opts.gain - 1) > 0.02 ? Math.max(0.82, Math.min(1.22, opts.gain)) : 1;
+
+  // Fond ambiant flouté tiré de la photo elle-même (évite toute bande noire si on dézoome une photo prise de près)
+  g.save();
+  try { g.filter = `blur(20px)${gain !== 1 ? ` brightness(${gain.toFixed(3)})` : ''}`; } catch (e) { }
+  const cw = iw * cover * 1.08, ch = ih * cover * 1.08;
+  g.drawImage(img, (W - cw) / 2, (H - ch) / 2, cw, ch);
+  g.restore();
+
+  g.save();
+  if (gain !== 1) { try { g.filter = `brightness(${gain.toFixed(3)})`; } catch (e) { } }
+  const ep = meta?.centre_epaules, ha = meta?.centre_hanches;
+  if (opts.recaler && Array.isArray(ep) && Array.isArray(ha)) {
+    const sx = ep[0] * iw, sy = ep[1] * ih, hx = ha[0] * iw, hy = ha[1] * ih;
+    const dx = hx - sx, dy = hy - sy, lenS = Math.hypot(dx, dy);
+    if (lenS >= ih * 0.08) {
+      const TSx = 0.50 * W, TSy = 0.245 * H, lenT = 0.275 * H;
+      const s = Math.max(cover * 0.58, Math.min(cover * 1.62, lenT / lenS));
+      const angS = Math.atan2(dy, dx), theta = Math.max(-0.14, Math.min(0.14, Math.PI / 2 - angS));
+      g.translate(TSx, TSy);
+      g.rotate(theta);
+      g.scale(s, s);
+      g.drawImage(img, -sx, -sy, iw, ih);
+    } else {
+      g.drawImage(img, (W - iw * cover) / 2, (H - ih * cover) / 2, iw * cover, ih * cover);
+    }
+  } else {
+    g.drawImage(img, (W - iw * cover) / 2, (H - ih * cover) / 2, iw * cover, ih * cover);
+  }
+  g.restore();
+
+  if (opts.guides && opts.recaler) {
+    g.save();
+    g.strokeStyle = 'rgba(255,255,255,0.28)'; g.lineWidth = 1.5; g.setLineDash([5, 5]);
+    [0.245, 0.432, 0.52].forEach(yf => { g.beginPath(); g.moveTo(0, H * yf); g.lineTo(W, H * yf); g.stroke(); });
+    g.restore();
+  }
+  return cv;
+}
+
+function deltaForceEntre(d1, d2) {
+  const vals = [];
+  Object.values(R?.exercices || {}).forEach(ex => {
+    const pts = ex.points || [];
+    const av = pts.filter(p => p[3] && p[0] <= d1).map(p => p[3]);
+    const ap = pts.filter(p => p[3] && p[0] > d1 && p[0] <= d2).map(p => p[3]);
+    if (av.length && ap.length) {
+      const b0 = Math.max(...av.slice(-3)), b1 = Math.max(...ap.slice(-3));
+      if (b0 > 0) vals.push((b1 / b0 - 1) * 100);
+    }
+  });
+  return vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10 : null;
+}
+
+function bilanProcheDe(dateIso) {
+  const bilans = bilanPhysique()?.bilans || [];
+  if (!bilans.length) return null;
+  const pr = bilans.reduce((best, b) => Math.abs(ecartJours(b.date, dateIso)) < Math.abs(ecartJours(best.date, dateIso)) ? b : best, bilans[0]);
+  return Math.abs(ecartJours(pr.date, dateIso)) <= 12 ? pr : null;
+}
+
+function texteOptiqueEntre(dA, dB, vue) {
+  const mA = R?.photos_meta?.[`bilan-${dA}-${vue}.jpg`], mB = R?.photos_meta?.[`bilan-${dB}-${vue}.jpg`];
+  if (!mA || !mB) return { ligne: '', deltaPct: null };
+  let noteRecal = '';
+  if (recalageIA && mA.hauteur_tronc && mB.hauteur_tronc) {
+    const ecEch = Math.round(Math.abs(mB.hauteur_tronc / mA.hauteur_tronc - 1) * 100);
+    const ecX = Math.round(Math.abs((mB.centre_epaules?.[0] || 0.5) - (mA.centre_epaules?.[0] || 0.5)) * 100);
+    if (ecEch >= 4 || ecX >= 3) noteRecal = ` · distance recalée (${Math.max(ecEch, ecX)} %)`;
+  }
+  if (vue === 'profil' && mA.ratio_ventre_poitrine && mB.ratio_ventre_poitrine) {
+    const pct = Math.round((mB.ratio_ventre_poitrine / mA.ratio_ventre_poitrine - 1) * 100);
+    const sens = pct <= -2 ? 'ventre plus plat' : pct >= 3 ? 'ventre plus plein' : 'profil stable';
+    return { ligne: `Profil Ventre/Poitrine : <b>${fr(mA.ratio_ventre_poitrine, 2)} → ${fr(mB.ratio_ventre_poitrine, 2)}</b> (${sens})${noteRecal}`, deltaPct: -pct };
+  }
+  const cleR = vue === 'dos' ? 'ratio_dorsaux_taille' : 'ratio_vtaper';
+  const nomR = vue === 'dos' ? 'Dorsaux / Taille' : 'Silhouette V-Taper';
+  if (mA[cleR] && mB[cleR]) {
+    const pct = Math.round((mB[cleR] / mA[cleR] - 1) * 100);
+    return { ligne: `${nomR} optique : <b>${fr(mA[cleR], 2)} → ${fr(mB[cleR], 2)}</b> (${pct >= 0 ? '+' : '−'}${Math.abs(pct)} %)${noteRecal}`, deltaPct: pct };
+  }
+  return { ligne: noteRecal ? noteRecal.replace(/^\s*·\s*/, '') : '', deltaPct: null };
+}
+
+function diagnostiquerEntreDates(dA, dB, vue) {
+  if (!dA || !dB || dA === dB) return { ton: '', titre: 'Choisis deux dates différentes', resume: 'Sélectionne un bilan de départ à gauche et un bilan plus récent à droite.', action: '' };
+  const [d1, d2] = dA < dB ? [dA, dB] : [dB, dA];
+  const jours = ecartJours(d1, d2);
+  const b1 = bilanProcheDe(d1), b2 = bilanProcheDe(d2);
+  const dForce = deltaForceEntre(d1, d2);
+  const opt = texteOptiqueEntre(d1, d2, vue);
+  const phase = R?.phase || 'prise';
+  const seuils = bilanPhysique()?.seuils_bruit || { taille: 0.8, epaules: 1.0, poitrine: 1.0, bras: 0.5, avant_bras: 0.5, cuisses: 1.0, mollets: 0.5 };
+
+  if (jours < 12) {
+    return {
+      ton: '',
+      titre: `Écart court (${jours} j) : sous le seuil de bruit`,
+      resume: 'Sur moins de 2 semaines, le mètre ruban et la silhouette varient surtout avec l\'eau, le sel et le glycogène.',
+      action: 'Utilise le bouton « −2 mois » ou « Début PDM » pour juger ton vrai changement musculaire.'
+    };
+  }
+  const dpLisse = b1?.poids_lisse != null && b2?.poids_lisse != null ? Math.round((b2.poids_lisse - b1.poids_lisse) * 100) / 100 : null;
+  const dTaille = b1?.taille != null && b2?.taille != null ? Math.round((b2.taille - b1.taille) * 10) / 10 : null;
+  const zones = ['epaules', 'poitrine', 'bras', 'avant_bras', 'cuisses', 'mollets'];
+  const gains = [], baisses = [];
+  if (b1 && b2) {
+    zones.forEach(z => {
+      if (b1[z] != null && b2[z] != null) {
+        const dz = Math.round((b2[z] - b1[z]) * 10) / 10, s = seuils[z] || 0.5;
+        if (dz >= s) gains.push([z, dz]); else if (dz <= -s) baisses.push([z, dz]);
+      }
+    });
+  }
+  const aPlat = !!(b2?.poids_brut && b2?.poids_lisse && (b2.poids_lisse - b2.poids_brut) >= 0.7);
+  const txtOpt = opt.deltaPct != null && Math.abs(opt.deltaPct) >= 3 ? `, silhouette ${opt.deltaPct > 0 ? '+' : '−'}${Math.abs(opt.deltaPct)} %` : '';
+  const txtForce = dForce != null ? `, force ${signe(dForce, 0)} %` : '';
+
+  if (phase === 'seche') {
+    if (dTaille != null && dTaille <= -0.8 && (dForce == null || dForce >= -3)) {
+      return { ton: 'bon', titre: 'Sèche propre : la taille descend, la force tient', resume: `Taille ${signe(dTaille)} cm${dpLisse != null ? `, poids lissé ${signe(dpLisse)} kg` : ''}${txtForce}${txtOpt}.`, action: 'Ne baisse pas les calories tant que le tour de nombril continue de descendre.' };
+    }
+    return { ton: '', titre: 'Suivi de sèche', resume: `Sur ${jours} jours : ${dpLisse != null ? `poids ${signe(dpLisse)} kg` : 'évolution modérée'}${dTaille != null ? `, taille ${signe(dTaille)} cm` : ''}${txtForce}.`, action: 'Garde les protéines hautes et maintiens tes charges lourdes.' };
+  }
+  if (aPlat && (dTaille == null || dTaille <= 0.3) && baisses.length >= 1 && (dForce == null || dForce >= -1)) {
+    return { ton: '', titre: 'Bilan pris « à plat » (glycogène bas, muscle intact)', resume: `Pesée du matin (${kg1(b2.poids_brut)} kg) sous ta tendance (${kg1(b2.poids_lisse)} kg) avec taille tenue et force intacte${txtForce}.`, action: 'Aucun muscle perdu : mange bien ta cible calorique quotidienne.' };
+  }
+  if ((dTaille != null && dTaille <= 0.8) && (gains.length >= 2 || (dpLisse != null && dpLisse >= 1.0 && (dForce || 0) > 2) || (opt.deltaPct != null && opt.deltaPct >= 6))) {
+    return { ton: 'bon', titre: 'Prise de muscle ultra-propre', resume: `${dpLisse != null ? `Poids lissé ${signe(dpLisse)} kg, ` : ''}taille tenue (${dTaille != null ? signe(dTaille) + ' cm' : 'stable'})${gains.length ? `, +${gains.length} zones au ruban` : ''}${txtForce}${txtOpt}.`, action: 'Continue exactement sur cette lancée : le surplus construit du muscle sec.' };
+  }
+  if (dpLisse != null && Math.abs(dpLisse) <= 0.45 && ((dTaille != null && dTaille <= -0.8) || (opt.deltaPct != null && opt.deltaPct >= 4)) && (dForce || 0) >= 2) {
+    return { ton: 'bon', titre: 'Recomposition corporelle (plus sec et plus fort)', resume: `Poids stable (${signe(dpLisse)} kg) pendant que la taille perd ${dTaille != null ? signe(dTaille) + ' cm' : 'du tour'}${txtForce}${txtOpt}.`, action: R?.energie?.decision === 'manger_la_cible' ? 'Atteins bien ta cible calorique chaque jour pour continuer à construire.' : 'Garde ta cible actuelle (ou +100 kcal/j si tu veux relancer la montée du poids).' };
+  }
+  if (dTaille != null && dTaille >= 1.5 && (gains.length >= 1 || (dForce || 0) >= 2)) {
+    return { ton: '', titre: 'Vigilance tour de taille (à recontrôler à 3 sem.)', resume: `Taille ${signe(dTaille)} cm mais la force et les muscles montent${txtForce} (possible eau digestive ou sel).`, action: 'Règle Denis : ne coupe pas les calories sur un seul bilan — refais un point dans 21 jours.' };
+  }
+  if (dTaille != null && dTaille >= 2.0 && !gains.length) {
+    return { ton: 'alerte', titre: 'Hausse de taille sans gain musculaire net', resume: `Tour de nombril ${signe(dTaille)} cm sur ${jours} j sans hausse franche aux bras/poitrine/cuisses.`, action: 'Réduis le surplus de 150 à 200 kcal/j ou stabilise les calories pendant 4 semaines.' };
+  }
+  return {
+    ton: 'bon',
+    titre: 'Progression maîtrisée',
+    resume: `Sur ${jours} jours : ${dpLisse != null ? `poids lissé ${signe(dpLisse)} kg` : 'tendance régulière'}${dTaille != null ? `, taille ${signe(dTaille)} cm` : ''}${txtForce}${txtOpt}.`,
+    action: R?.energie?.decision === 'manger_la_cible' ? 'Rapproche-toi d\'abord de ta cible calorique quotidienne.' : 'Continue jusqu\'au prochain bilan complet à 5 semaines.'
+  };
+}
+
+let photoRenduId = 0;
 function dessinerPhotos() {
   const dates = R?.photos || [];
-  if (!dates.length) { $('#p-photos').innerHTML = `<p class="petit">${DEMO ? 'Tes photos avant / après depuis ton Drive s\'affichent ici une fois l\'appli branchée.' : 'Pas encore de photos de bilan.'}</p>`; return; }
-  if (!sessionStorage.getItem('naab_photos')) {
-    $('#p-photos').innerHTML = `<p class="petit">${dates.length} bilans photo (${esc(court(dates[0]))} ${deIso(dates[0]).getFullYear()} → ${esc(court(dates[dates.length - 1]))} ${deIso(dates[dates.length - 1]).getFullYear()}).</p><button class="btn second mini" style="width:100%;margin-top:10px" id="ph-voir">Afficher avant / après</button>`;
-    $('#ph-voir').onclick = () => { sessionStorage.setItem('naab_photos', '1'); dessinerPhotos(); };
+  $('#p-photos-sous').textContent = dates.length ? `${dates.length} bilans` : 'avant / après';
+  if (!dates.length) {
+    $('#p-photos').innerHTML = `<p class="petit">Pas encore de photos enregistrées. Ajoute tes 3 vues (face, dos, profil) pour activer le recalage IA.</p>
+      <button type="button" class="btn second mini" style="width:100%;margin-top:10px" id="ph-ajout-vide">+ Ajouter mes 3 photos</button>`;
+    $('#ph-ajout-vide').onclick = () => ouvrirNouveauBilan('photos');
     return;
   }
-  const a = dates[0], b = dates[dates.length - 1];
+  const derD = dates[dates.length - 1];
+  const conseille = bilanPhysique()?.echeance?.date_comparaison_conseillee;
+  const dMoins2Mois = dates.slice(0, -1).reduce((best, d) => Math.abs(ecartJours(d, decaler(derD, -60))) < Math.abs(ecartJours(best, decaler(derD, -60))) ? d : best, dates[0]);
+  if (!phApres || !dates.includes(phApres)) phApres = derD;
+  if (!phAvant || !dates.includes(phAvant) || phAvant === phApres) {
+    phAvant = (conseille && dates.includes(conseille) && conseille !== phApres) ? conseille : (dMoins2Mois !== phApres ? dMoins2Mois : dates[0]);
+  }
+  const dPrecedent = dates.length >= 2 ? dates[dates.length - 2] : dates[0];
   const opt = sel => dates.map(d => `<option value="${d}" ${d === sel ? 'selected' : ''}>${esc(court(d))} ${deIso(d).getFullYear()}</option>`).join('');
-  $('#p-photos').innerHTML = `<div class="segments" id="ph-vue"><button data-v="face" class="${vueP === 'face' ? 'actif' : ''}">Face</button><button data-v="profil" class="${vueP === 'profil' ? 'actif' : ''}">Profil</button><button data-v="dos" class="${vueP === 'dos' ? 'actif' : ''}">Dos</button></div>
-    <div class="choix-dates"><select id="ph-a" aria-label="Photo avant">${opt(a)}</select><select id="ph-b" aria-label="Photo après">${opt(b)}</select></div>
-    <div class="photos-comp"><div class="photo-cadre" id="ph-ca"><div class="vide">Chargement…</div></div><div class="photo-cadre" id="ph-cb"><div class="vide">Chargement…</div></div></div>`;
-  const charger1 = async (cadre, d) => { $(cadre).innerHTML = '<div class="vide">Chargement…</div>'; const u = await photoUrl(`bilan-${d}-${vueP}.jpg`); $(cadre).innerHTML = u ? `<img src="${u}" alt="Photo ${vueP} du ${esc(court(d))}"><span class="date">${esc(court(d))} ${deIso(d).getFullYear()}</span>` : '<div class="vide">Photo indisponible</div>'; };
-  const maj = () => { charger1('#ph-ca', $('#ph-a').value); charger1('#ph-cb', $('#ph-b').value); };
-  $('#ph-a').onchange = maj; $('#ph-b').onchange = maj;
-  $$('#ph-vue button').forEach(btn => btn.onclick = () => { vueP = btn.dataset.v; $$('#ph-vue button').forEach(x => x.classList.toggle('actif', x === btn)); maj(); });
-  maj();
+
+  $('#p-photos').innerHTML = `
+    <div class="ph-barre-haut">
+      <div class="segments" id="ph-vue">
+        <button type="button" data-v="face" class="${vueP === 'face' ? 'actif' : ''}">Face</button>
+        <button type="button" data-v="profil" class="${vueP === 'profil' ? 'actif' : ''}">Profil</button>
+        <button type="button" data-v="dos" class="${vueP === 'dos' ? 'actif' : ''}">Dos</button>
+      </div>
+      <button type="button" class="pilule-ia ${recalageIA ? 'actif' : ''}" id="ph-recal" aria-pressed="${recalageIA}">${recalageIA ? 'Recalé IA ✓' : 'Brut'}</button>
+    </div>
+    <div class="ph-raccourcis">
+      <div class="ph-puces">
+        <button type="button" class="ph-puce ${phAvant === dates[0] && phApres === derD ? 'actif' : ''}" data-p="${dates[0]}">Début</button>
+        ${dMoins2Mois !== dates[0] && dMoins2Mois !== derD ? `<button type="button" class="ph-puce ${phAvant === dMoins2Mois && phApres === derD ? 'actif' : ''}" data-p="${dMoins2Mois}">−2 mois</button>` : ''}
+        ${dPrecedent !== dMoins2Mois && dPrecedent !== dates[0] ? `<button type="button" class="ph-puce ${phAvant === dPrecedent && phApres === derD ? 'actif' : ''}" data-p="${dPrecedent}">Dernier</button>` : ''}
+      </div>
+      <div class="segments compact" id="ph-mode" role="group" aria-label="Mode de comparaison">
+        <button type="button" data-m="balayage" class="${modePhoto === 'balayage' ? 'actif' : ''}">Balayage ⇔</button>
+        <button type="button" data-m="cote" class="${modePhoto === 'cote' ? 'actif' : ''}">Côte à côte</button>
+        <button type="button" data-m="super" class="${modePhoto === 'super' ? 'actif' : ''}">Superpos.</button>
+      </div>
+    </div>
+    <div class="choix-dates">
+      <select id="ph-a" aria-label="Photo avant">${opt(phAvant)}</select>
+      <select id="ph-b" aria-label="Photo après">${opt(phApres)}</select>
+    </div>
+    <div class="ph-scene" id="ph-scene"></div>
+    <div class="ph-optique" id="ph-optique"></div>
+    <div id="ph-verdict"></div>`;
+
+  $$('#ph-vue button').forEach(b => b.onclick = () => { vueP = b.dataset.v; dessinerPhotos(); });
+  $('#ph-recal').onclick = () => { recalageIA = !recalageIA; dessinerPhotos(); };
+  $$('#p-photos .ph-puce').forEach(b => b.onclick = () => { phAvant = b.dataset.p; phApres = derD; dessinerPhotos(); });
+  $$('#ph-mode button').forEach(b => b.onclick = () => { modePhoto = b.dataset.m; dessinerPhotos(); });
+  $('#ph-a').onchange = e => { phAvant = e.target.value; dessinerPhotos(); };
+  $('#ph-b').onchange = e => { phApres = e.target.value; dessinerPhotos(); };
+
+  rafraichirScenePhotos();
+}
+
+async function rafraichirScenePhotos() {
+  const scene = $('#ph-scene'), optEl = $('#ph-optique'), verdEl = $('#ph-verdict');
+  if (!scene) return;
+  const monId = ++photoRenduId;
+  const dA = phAvant, dB = phApres, vue = vueP;
+  const verd = diagnostiquerEntreDates(dA, dB, vue);
+  if (verdEl) {
+    verdEl.innerHTML = `<div class="verdict-ia ${verd.ton}">
+      <div class="v-tete"><span>Verdict IA croisé · ${esc(court(dA))} → ${esc(court(dB))}</span><span>${ecartJours(dA, dB)} j</span></div>
+      <div class="v-titre">${esc(verd.titre)}</div>
+      <div class="v-resume">${esc(verd.resume)}</div>
+      ${verd.action ? `<div class="v-action">→ ${esc(verd.action)}</div>` : ''}
+    </div>`;
+  }
+  const opt = texteOptiqueEntre(dA, dB, vue);
+  if (optEl) optEl.innerHTML = opt.ligne;
+
+  scene.innerHTML = `<div class="ph-balayage"><div class="ph-vide">Chargement &amp; recalage…</div></div>`;
+  const nomA = `bilan-${dA}-${vue}.jpg`, nomB = `bilan-${dB}-${vue}.jpg`;
+  const [imA, imB] = await Promise.all([chargerImageObjet(nomA), chargerImageObjet(nomB)]);
+  if (monId !== photoRenduId || !$('#ph-scene')) return;
+  if (!imA && !imB) {
+    scene.innerHTML = `<div class="ph-balayage"><div class="ph-vide">Photos indisponibles hors ligne.</div></div>`;
+    return;
+  }
+  const mA = R?.photos_meta?.[nomA] || null, mB = R?.photos_meta?.[nomB] || null;
+  const lumA = mA?.luma_torse, lumB = mB?.luma_torse;
+  const lumCible = (lumA && lumB && recalageIA) ? Math.sqrt(lumA * lumB) : null;
+  const cvA = imA ? rendrePhotoAlignee(imA, mA, { recaler: recalageIA, gain: lumCible ? lumCible / lumA : 1, guides: modePhoto === 'cote' }) : null;
+  const cvB = imB ? rendrePhotoAlignee(imB, mB, { recaler: recalageIA, gain: lumCible ? lumCible / lumB : 1, guides: modePhoto === 'cote' }) : null;
+  const libA = `${court(dA)} ${String(deIso(dA).getFullYear()).slice(2)}`, libB = `${court(dB)} ${String(deIso(dB).getFullYear()).slice(2)}`;
+
+  if (modePhoto === 'cote') {
+    scene.innerHTML = `<div class="photos-comp">
+      <div class="photo-cadre" id="ph-ca"><span class="date">${esc(libA)}</span></div>
+      <div class="photo-cadre" id="ph-cb"><span class="date">${esc(libB)}</span></div>
+    </div>`;
+    if (cvA) $('#ph-ca').prepend(cvA); else $('#ph-ca').insertAdjacentHTML('afterbegin', '<div class="vide">Absente</div>');
+    if (cvB) $('#ph-cb').prepend(cvB); else $('#ph-cb').insertAdjacentHTML('afterbegin', '<div class="vide">Absente</div>');
+    return;
+  }
+
+  if (modePhoto === 'super') {
+    scene.innerHTML = `<div class="ph-balayage"><canvas id="ph-cv-sup" width="540" height="900"></canvas>
+      <span class="ph-date-badge g">${esc(libA)}</span><span class="ph-date-badge d">${esc(libB)}</span></div>
+      <div class="ph-opacite"><span>Avant</span><input type="range" id="ph-rng-sup" min="0" max="100" value="${Math.round(opaciteSuper * 100)}" aria-label="Opacité avant après"><span>Après</span></div>`;
+    const cv = $('#ph-cv-sup'), g = cv.getContext('2d');
+    const peindre = () => {
+      g.clearRect(0, 0, 540, 900);
+      if (cvA) { g.globalAlpha = 1; g.drawImage(cvA, 0, 0); }
+      if (cvB) { g.globalAlpha = cvA ? opaciteSuper : 1; g.drawImage(cvB, 0, 0); }
+      g.globalAlpha = 1;
+    };
+    $('#ph-rng-sup').oninput = e => { opaciteSuper = +e.target.value / 100; peindre(); };
+    peindre();
+    return;
+  }
+
+  // Mode par défaut : Balayage ⇔ (glisser le doigt horizontalement)
+  scene.innerHTML = `<div class="ph-balayage" id="ph-zone-bal" role="slider" aria-label="Balayer entre avant et après" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(splitPhoto * 100)}">
+    <canvas id="ph-cv-bal" width="540" height="900"></canvas>
+    <span class="ph-date-badge g">${esc(libA)}</span>
+    <span class="ph-date-badge d">${esc(libB)}</span>
+    <div class="ph-curseur-ligne" id="ph-l-bal"></div>
+    <div class="ph-curseur-rond" id="ph-r-bal" aria-hidden="true">⇔</div>
+  </div>`;
+  const zone = $('#ph-zone-bal'), cv = $('#ph-cv-bal'), g = cv.getContext('2d');
+  const peindreBal = () => {
+    const x = Math.round(splitPhoto * 540);
+    g.clearRect(0, 0, 540, 900);
+    if (cvB) g.drawImage(cvB, 0, 0);
+    if (cvA && x > 0) {
+      g.save(); g.beginPath(); g.rect(0, 0, x, 900); g.clip();
+      g.drawImage(cvA, 0, 0); g.restore();
+    }
+    if (recalageIA) {
+      g.save(); g.strokeStyle = 'rgba(255,255,255,0.22)'; g.lineWidth = 1.5; g.setLineDash([5, 5]);
+      [0.245, 0.432, 0.52].forEach(yf => { g.beginPath(); g.moveTo(0, 900 * yf); g.lineTo(540, 900 * yf); g.stroke(); });
+      g.restore();
+    }
+    const pct = (splitPhoto * 100).toFixed(1) + '%';
+    $('#ph-l-bal').style.left = pct;
+    $('#ph-r-bal').style.left = pct;
+    zone.setAttribute('aria-valuenow', String(Math.round(splitPhoto * 100)));
+  };
+  const majPos = clientX => {
+    const r = zone.getBoundingClientRect();
+    splitPhoto = Math.max(0.04, Math.min(0.96, (clientX - r.left) / (r.width || 1)));
+    peindreBal();
+  };
+  let glisse = false;
+  zone.onpointerdown = e => { glisse = true; majPos(e.clientX); zone.setPointerCapture?.(e.pointerId); };
+  zone.onpointermove = e => { if (glisse) majPos(e.clientX); };
+  zone.onpointerup = zone.onpointercancel = () => { glisse = false; };
+  peindreBal();
+}
+
+// =====================================================================================
+// FEUILLE « NOUVEAU BILAN » : 9 mensurations DieteLog + Caméra fantôme + Pose IA locale
+// =====================================================================================
+let nbOnglet = 'mens', nbDate = AUJ, nbVue = 'face', nbCapture = null;
+function arreterCameraBilan() {
+  clearInterval(minuteurCam); minuteurCam = null;
+  if (fluxBilan) { fluxBilan.getTracks().forEach(t => t.stop()); fluxBilan = null; }
+}
+
+function ouvrirNouveauBilan(ongletInit) {
+  if (ongletInit) nbOnglet = ongletInit;
+  nbDate = nbDate || AUJ;
+  EXO = null;
+  arreterCameraBilan();
+  nbCapture = null;
+  $('#f-etape').textContent = 'Nouveau bilan physique';
+  dessinerFeuilleNouveauBilan();
+  ouvrirFeuille();
+}
+
+function dessinerFeuilleNouveauBilan() {
+  const M = R?.mensurations || [];
+  const existant = M.find(m => m.date === nbDate) || null;
+  const prec = [...M].reverse().find(m => m.date < nbDate) || M[M.length - 1] || null;
+
+  const enteteOnglets = `<div class="segments" id="nb-tabs" style="margin-top:4px">
+    <button type="button" data-t="mens" class="${nbOnglet === 'mens' ? 'actif' : ''}">Mensurations (9)</button>
+    <button type="button" data-t="photos" class="${nbOnglet === 'photos' ? 'actif' : ''}">Photos (Face·Dos·Profil)</button>
+  </div>`;
+
+  if (nbOnglet === 'mens') {
+    $('#f-defile').innerHTML = `${enteteOnglets}
+      <p class="petit" style="margin-top:10px">À jeun après toilettes, à froid. <b>Bras et avant-bras contractés</b>, les 7 autres relâchés (taille <b>au nombril</b>).</p>
+      <div class="nb-grille">
+        <div class="nb-champ pleine">
+          <label for="nb-date"><span>Date du bilan</span><small>onglet BILAN DieteLog</small></label>
+          <input type="date" id="nb-date" value="${esc(nbDate)}" style="font-size:16px;padding:0 10px">
+        </div>
+        ${TOURS.map(([k, nom, , aide]) => {
+          const vEx = existant?.[k] != null ? String(existant[k]).replace('.', ',') : '';
+          const vPr = prec?.[k] != null ? fr(prec[k], 1) : '';
+          return `<div class="nb-champ">
+            <div>
+              <label for="nb-m-${k}"><span>${esc(nom)}</span>${vPr ? `<small>dern. ${vPr}</small>` : ''}</label>
+              <div class="nb-aide">${esc(aide)}</div>
+            </div>
+            <input id="nb-m-${k}" data-k="${k}" inputmode="decimal" placeholder="${vPr || 'cm'}" value="${esc(vEx)}">
+            <div class="nb-alerte cache" id="nb-al-${k}"></div>
+          </div>`;
+        }).join('')}
+      </div>`;
+
+    $$('#nb-tabs button').forEach(b => b.onclick = () => { nbOnglet = b.dataset.t; arreterCameraBilan(); dessinerFeuilleNouveauBilan(); });
+    $('#nb-date').onchange = e => { if (e.target.value) { nbDate = e.target.value; dessinerFeuilleNouveauBilan(); } };
+    $$('#f-defile input[data-k]').forEach(inp => {
+      inp.addEventListener('input', () => {
+        const k = inp.dataset.k, v = nombre(inp.value), al = $('#nb-al-' + k);
+        if (v == null || !prec || prec[k] == null) { al.classList.add('cache'); return; }
+        const diff = Math.round((v - prec[k]) * 10) / 10;
+        if (Math.abs(diff) >= 2.5 && Math.abs(ecartJours(prec.date, nbDate)) <= 60) {
+          al.textContent = `⚠ ${signe(diff)} cm vs ${court(prec.date)} : revérifie le placement du ruban.`;
+          al.classList.remove('cache');
+        } else al.classList.add('cache');
+      });
+    });
+    configurerPiedFeuille('action', { texte: 'Enregistrer dans DieteLog BILAN', action: enregistrerNouveauBilan });
+    return;
+  }
+
+  // Onglet Photos (Face · Dos · Profil) avec caméra fantôme + minuteur 5s/10s ou import galerie
+  const aPhoto = v => !!(R?.photos_meta?.[`bilan-${nbDate}-${v}.jpg`] || (R?.photos || []).includes(nbDate) && IMG_MEM.has((DEMO ? 'd:' : 'r:') + `bilan-${nbDate}-${v}.jpg`));
+  $('#f-defile').innerHTML = `${enteteOnglets}
+    <div class="nb-champ pleine" style="margin-top:10px">
+      <label for="nbp-date"><span>Date des photos</span><small>Google Drive · Naab</small></label>
+      <input type="date" id="nbp-date" value="${esc(nbDate)}" style="font-size:16px;padding:0 10px;margin-top:5px">
+    </div>
+    <div class="ph-etat-trois" id="nbp-vues">
+      ${[['face', 'Face'], ['dos', 'Dos'], ['profil', 'Profil']].map(([v, lib]) => `<button type="button" class="ph-slot ${nbVue === v ? 'actif' : ''} ${aPhoto(v) ? 'ok' : ''}" data-v="${v}">${lib}<i>${aPhoto(v) ? '✓ enregistrée' : 'à prendre'}</i></button>`).join('')}
+    </div>
+    <p class="petit" style="margin-top:10px">En slip, à jeun à froid, bras relâchés. Le <b>calque fantôme</b> de ton dernier bilan t'aide à te placer sans être un robot, puis l'IA recale tes épaules et tes hanches.</p>
+    <div class="rangee" style="margin-top:10px">
+      <button type="button" class="btn second mini" id="nbp-cam">Caméra + fantôme</button>
+      <label class="btn second mini" style="cursor:pointer;margin:0" for="nbp-file">Choisir une photo</label>
+      <input type="file" id="nbp-file" accept="image/*" class="cache">
+    </div>
+    <div id="nbp-zone"></div>`;
+
+  $$('#nb-tabs button').forEach(b => b.onclick = () => { nbOnglet = b.dataset.t; arreterCameraBilan(); dessinerFeuilleNouveauBilan(); });
+  $('#nbp-date').onchange = e => { if (e.target.value) { nbDate = e.target.value; nbCapture = null; arreterCameraBilan(); dessinerFeuilleNouveauBilan(); } };
+  $$('#nbp-vues .ph-slot').forEach(b => b.onclick = () => { nbVue = b.dataset.v; nbCapture = null; arreterCameraBilan(); dessinerFeuilleNouveauBilan(); });
+  $('#nbp-cam').onclick = ouvrirCameraFantome;
+  $('#nbp-file').onchange = e => { if (e.target.files?.[0]) traiterFichierPhotoBilan(e.target.files[0]); };
+
+  configurerPiedFeuille('action', { texte: 'Fermer', second: true, action: fermerFeuille });
+}
+
+async function enregistrerNouveauBilan() {
+  const payload = { date: nbDate };
+  let nbSaisis = 0;
+  for (const [k, nom] of TOURS) {
+    const brut = $('#nb-m-' + k)?.value.trim();
+    if (!brut) continue;
+    const v = nombre(brut);
+    if (v == null || v < 18 || v > 165) { toast(`Valeur invalide pour « ${nom} »`); return; }
+    payload[k] = Math.round(v * 10) / 10;
+    nbSaisis++;
+  }
+  if (!nbSaisis) { toast('Saisis au moins une mensuration'); return; }
+  const btn = $('#f-action');
+  if (btn) { btn.disabled = true; btn.textContent = 'Enregistrement dans DieteLog…'; }
+  try {
+    const rep = await appel('enregistrer_bilan', payload);
+    if (R) {
+      if (rep.mensurations) R.mensurations = rep.mensurations;
+      if (rep.bilan_physique) R.bilan_physique = rep.bilan_physique;
+      garder('resume', R);
+    }
+    dessinerAccueil();
+    if (ecranActuel === 'progres') dessinerProgres();
+    toast('Mensurations écrites dans DieteLog BILAN ✓');
+    nbOnglet = 'photos';
+    dessinerFeuilleNouveauBilan();
+  } catch (err) {
+    toast('Erreur : ' + err.message);
+    if (btn) { btn.disabled = false; btn.textContent = 'Enregistrer dans DieteLog BILAN'; }
+  }
+}
+
+async function ouvrirCameraFantome() {
+  arreterCameraBilan();
+  const zone = $('#nbp-zone'); if (!zone) return;
+  const dates = (R?.photos || []).filter(d => d < nbDate);
+  const derD = dates.length ? dates[dates.length - 1] : (R?.photos || []).slice(-1)[0];
+  const urlFantome = derD ? await photoUrl(`bilan-${derD}-${nbVue}.jpg`) : null;
+
+  zone.innerHTML = `<div class="cam-cadre">
+      <video id="cam-vid" playsinline muted class="${cameraAvant ? 'miroir' : ''}"></video>
+      ${urlFantome ? `<img id="cam-fant" class="cam-fantome" src="${urlFantome}" alt="">` : ''}
+      <svg class="cam-guides" viewBox="0 0 300 500" preserveAspectRatio="none" aria-hidden="true">
+        <line x1="150" y1="30" x2="150" y2="470" stroke="#ffffff44" stroke-dasharray="5 5"/>
+        <line x1="40" y1="122" x2="260" y2="122" stroke="#FFE04A88" stroke-dasharray="4 4"/>
+        <line x1="65" y1="260" x2="235" y2="260" stroke="#FFE04A88" stroke-dasharray="4 4"/>
+      </svg>
+      <div class="cam-compte cache" id="cam-compte"></div>
+    </div>
+    ${urlFantome ? `<div class="ph-opacite"><span>Fantôme (${esc(court(derD))})</span><input type="range" id="cam-op" min="0" max="75" value="36"><span>75 %</span></div>` : ''}
+    <div class="rangee" style="margin-top:10px">
+      <button type="button" class="btn second mini" id="cam-flip">↺ Caméra</button>
+      <button type="button" class="btn jaune mini" id="cam-5s">Minuteur 5 s</button>
+      <button type="button" class="btn principal mini" id="cam-10s">10 s</button>
+    </div>`;
+
+  if ($('#cam-op')) $('#cam-op').oninput = e => { $('#cam-fant').style.opacity = String(+e.target.value / 100); };
+  $('#cam-flip').onclick = () => { cameraAvant = !cameraAvant; ouvrirCameraFantome(); };
+
+  try {
+    fluxBilan = await navigator.mediaDevices.getUserMedia({ video: { facingMode: cameraAvant ? 'user' : 'environment', width: { ideal: 1080 }, height: { ideal: 1800 } }, audio: false });
+    const v = $('#cam-vid'); v.srcObject = fluxBilan; await v.play();
+  } catch (e) {
+    zone.innerHTML = `<p class="msg err">Caméra non disponible (${esc(e.message)}). Utilise « Choisir une photo ».</p>`;
+    return;
+  }
+
+  const lancerCompte = sec => {
+    try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) { }
+    let reste = sec;
+    const cEl = $('#cam-compte'); cEl.textContent = String(reste); cEl.classList.remove('cache');
+    clearInterval(minuteurCam);
+    minuteurCam = setInterval(() => {
+      reste--;
+      if (reste > 0) {
+        cEl.textContent = String(reste);
+        try { if (audio) { const o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = 660; g.gain.value = 0.08; o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + 0.07); } } catch (e) { }
+      } else {
+        clearInterval(minuteurCam); minuteurCam = null; cEl.classList.add('cache');
+        bip(); vibrer(60); capturerImageVideo();
+      }
+    }, 1000);
+  };
+  $('#cam-5s').onclick = () => lancerCompte(5);
+  $('#cam-10s').onclick = () => lancerCompte(10);
+}
+
+async function capturerImageVideo() {
+  const v = $('#cam-vid'); if (!v || !v.videoWidth) return;
+  const cv = document.createElement('canvas');
+  const ratio = v.videoWidth / v.videoHeight;
+  cv.height = Math.min(900, v.videoHeight);
+  cv.width = Math.round(cv.height * ratio);
+  const g = cv.getContext('2d');
+  if (cameraAvant) { g.translate(cv.width, 0); g.scale(-1, 1); }
+  g.drawImage(v, 0, 0, cv.width, cv.height);
+  arreterCameraBilan();
+  await preparerApercuPhotoBilan(cv);
+}
+
+async function traiterFichierPhotoBilan(fichier) {
+  arreterCameraBilan();
+  const u = URL.createObjectURL(fichier);
+  const im = await new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = u; });
+  URL.revokeObjectURL(u);
+  if (!im) { toast('Image illisible'); return; }
+  const h = Math.min(900, im.naturalHeight || 900);
+  const w = Math.round(h * ((im.naturalWidth || 540) / (im.naturalHeight || 900)));
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  cv.getContext('2d').drawImage(im, 0, 0, w, h);
+  await preparerApercuPhotoBilan(cv);
+}
+
+async function chargerDetecteurPose() {
+  if (poseDetecteurProm) return poseDetecteurProm;
+  poseDetecteurProm = (async () => {
+    try {
+      const vision = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+      const wasm = await vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+      return await vision.PoseLandmarker.createFromOptions(wasm, {
+        baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task' },
+        runningMode: 'IMAGE', numPoses: 1
+      });
+    } catch (e) { return null; }
+  })();
+  return poseDetecteurProm;
+}
+
+async function analyserPhotoLocale(cv, vue) {
+  const W = cv.width, H = cv.height, g = cv.getContext('2d');
+  const px = g.getImageData(0, 0, W, H).data;
+  const lumaRect = (x0, y0, x1, y1) => {
+    let s = 0, n = 0;
+    for (let y = Math.max(0, Math.floor(y0 * H)); y < Math.min(H, Math.ceil(y1 * H)); y += 3) {
+      for (let x = Math.max(0, Math.floor(x0 * W)); x < Math.min(W, Math.ceil(x1 * W)); x += 3) {
+        const i = (y * W + x) * 4;
+        s += 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]; n++;
+      }
+    }
+    return n ? Math.round((s / n) * 10) / 10 : 110;
+  };
+  let ep = [0.5, 0.25], ha = [0.5, 0.50], repere = {}, detecte = false;
+  const det = await chargerDetecteurPose();
+  if (det) {
+    try {
+      const r = det.detect(cv), lm = r?.landmarks?.[0];
+      if (lm && lm[11] && lm[12] && lm[23] && lm[24]) {
+        ep = [Math.round(((lm[11].x + lm[12].x) / 2) * 10000) / 10000, Math.round(((lm[11].y + lm[12].y) / 2) * 10000) / 10000];
+        ha = [Math.round(((lm[23].x + lm[24].x) / 2) * 10000) / 10000, Math.round(((lm[23].y + lm[24].y) / 2) * 10000) / 10000];
+        repere = { epaule_g: [lm[11].x, lm[11].y], epaule_d: [lm[12].x, lm[12].y], hanche_g: [lm[23].x, lm[23].y], hanche_d: [lm[24].x, lm[24].y] };
+        detecte = true;
+      }
+    } catch (e) { }
+  }
+  const tronc = Math.round(Math.hypot(ha[0] - ep[0], ha[1] - ep[1]) * 10000) / 10000;
+  const lumaTorse = lumaRect(ep[0] - 0.10, ep[1] + 0.02, ep[0] + 0.10, ha[1] - 0.02);
+  const lumaFond = Math.round(((lumaRect(0.03, 0.05, 0.16, 0.35) + lumaRect(0.84, 0.05, 0.97, 0.35)) / 2) * 10) / 10;
+  const meta = { largeur_px: W, hauteur_px: H, centre_epaules: ep, centre_hanches: ha, hauteur_tronc: tronc, luma_torse: lumaTorse, luma_fond: lumaFond, repere, detecte_ia: detecte };
+  if (vue !== 'profil' && repere.epaule_g && repere.epaule_d && repere.hanche_g && repere.hanche_d) {
+    const wEp = Math.hypot(repere.epaule_g[0] - repere.epaule_d[0], repere.epaule_g[1] - repere.epaule_d[1]) * 1.28;
+    const wTa = Math.hypot(repere.hanche_g[0] - repere.hanche_d[0], repere.hanche_g[1] - repere.hanche_d[1]) * 1.12;
+    if (wTa > 0.05) {
+      meta.largeur_epaules = Math.round(wEp * 1000) / 1000;
+      meta.largeur_taille = Math.round(wTa * 1000) / 1000;
+      meta.ratio_vtaper = Math.round((wEp / wTa) * 1000) / 1000;
+      if (vue === 'dos') meta.ratio_dorsaux_taille = Math.round((wEp * 1.04 / wTa) * 1000) / 1000;
+    }
+  }
+  return meta;
+}
+
+async function preparerApercuPhotoBilan(cv) {
+  const zone = $('#nbp-zone'); if (!zone) return;
+  zone.innerHTML = `<div class="cam-cadre"><div class="ph-vide" style="color:#fff">Détection du squelette &amp; recalage IA…</div></div>`;
+  const dataUrl = cv.toDataURL('image/jpeg', 0.84);
+  const meta = await analyserPhotoLocale(cv, nbVue);
+  const im = await new Promise(res => { const i = new Image(); i.onload = () => res(i); i.src = dataUrl; });
+  const cvRecale = rendrePhotoAlignee(im, meta, { recaler: true, guides: true });
+  nbCapture = { date: nbDate, vue: nbVue, dataUrl, base64: dataUrl.split(',')[1], meta };
+
+  zone.innerHTML = `<div class="cam-cadre" id="nbp-apercu-cadre"><span class="ph-date-badge g">${esc(nbVue.toUpperCase())} · Recalé IA</span></div>
+    <p class="petit" style="text-align:center;margin-top:8px">${meta.detecte_ia ? '✓ Épaules &amp; hanches détectées localement (aucun envoi tiers)' : '✓ Cadrage &amp; luminosité calibrés'}</p>`;
+  $('#nbp-apercu-cadre').prepend(cvRecale);
+  configurerPiedFeuille('action', { texte: `Enregistrer « ${nbVue} » sur Google Drive`, action: envoyerPhotoBilan });
+}
+
+async function envoyerPhotoBilan() {
+  if (!nbCapture) return;
+  const btn = $('#f-action'), { date, vue, base64, dataUrl, meta } = nbCapture;
+  const nom = `bilan-${date}-${vue}.jpg`;
+  if (btn) { btn.disabled = true; btn.textContent = 'Envoi sécurisé vers ton Drive…'; }
+  try {
+    const rep = await appel('enregistrer_photo_bilan', { date, vue, base64, meta });
+    if (!DEMO) {
+      try {
+        const bin = Uint8Array.from(atob(base64), ch => ch.charCodeAt(0));
+        const c = await caches.open(PHOTOS_CACHE);
+        await c.put('/photo/' + nom, new Response(new Blob([bin], { type: 'image/jpeg' })));
+      } catch (e) { }
+    } else {
+      DEMO_URLS.delete(nom);
+    }
+    IMG_MEM.delete((DEMO ? 'd:' : 'r:') + nom);
+    if (R) {
+      R.photos = rep.photos || [...new Set([...(R.photos || []), date])].sort();
+      R.photos_meta = R.photos_meta || {};
+      R.photos_meta[nom] = meta;
+      garder('resume', R);
+    }
+    phApres = date; vueP = vue;
+    if (ecranActuel === 'progres') dessinerPhotos();
+    toast(`Photo « ${vue} » enregistrée sur ton Drive ✓`);
+    const ordre = ['face', 'dos', 'profil'];
+    nbVue = ordre[(ordre.indexOf(vue) + 1) % 3];
+    nbCapture = null;
+    dessinerFeuilleNouveauBilan();
+  } catch (err) {
+    toast('Erreur photo : ' + err.message);
+    if (btn) { btn.disabled = false; btn.textContent = `Enregistrer « ${vue} » sur Google Drive`; }
+  }
 }
 
 function dessinerRegulProgres() {

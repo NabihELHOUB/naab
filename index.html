@@ -15,7 +15,7 @@
 <link rel="apple-touch-icon" href="img/icone-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Gochi+Hand&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=202611302208">
+<link rel="stylesheet" href="styles.css?v=202612010745">
 </head>
 <body>
 
@@ -60,6 +60,7 @@
   </div>
   <div class="semaine" id="semaine" aria-label="Ta semaine"></div>
   <div class="tuiles" id="tuiles"></div>
+  <div id="rappel-bilan" class="cache"></div>
   <div class="section-titre"><h2>Le point de la semaine</h2><span class="etiquette" id="mot-date"></span></div>
   <button type="button" class="carte carte-clic" id="mot-carte" aria-label="Lire le point de la semaine">
     <div class="mot" id="mot"><div class="squelette" style="width:100%;height:56px"></div></div>
@@ -86,7 +87,10 @@
 
 <!-- ===== Progrès ===== -->
 <section class="ecran" id="e-progres" aria-label="Progrès">
-  <div class="entete"><div><div class="titre">Progrès</div><div class="sous" id="progres-sous">Depuis juin 2024</div></div></div>
+  <div class="entete">
+    <div><div class="titre">Progrès</div><div class="sous" id="progres-sous">Depuis juin 2024</div></div>
+    <button type="button" class="btn-pilule" id="b-nouveau-bilan">Nouveau bilan <span aria-hidden="true">✎</span></button>
+  </div>
   <div class="carte" id="p-poids">
     <div class="rangee-tete"><span class="etiquette">Poids lissé</span><span class="etiquette" id="pp-rythme"></span></div>
     <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin-top:4px">
@@ -101,9 +105,11 @@
   </div>
   <div class="section-titre"><h2>Force</h2></div>
   <div class="force-grille" id="p-force"></div>
-  <div class="section-titre"><h2>Tours</h2><span class="etiquette" id="p-tours-date"></span></div>
+  <div class="section-titre" id="p-bilan-ancre"><h2>Bilan physique</h2><span class="etiquette" id="p-bilan-date"></span></div>
+  <div class="carte" id="p-bilan"></div>
+  <div class="section-titre"><h2>Mensurations</h2><span class="etiquette" id="p-tours-date"></span></div>
   <div class="carte" id="p-tours"></div>
-  <div class="section-titre"><h2>Photos</h2><span class="etiquette">avant / après</span></div>
+  <div class="section-titre" id="p-photos-ancre"><h2>Photos · Studio IA</h2><span class="etiquette" id="p-photos-sous">avant / après</span></div>
   <div class="carte" id="p-photos"></div>
   <div class="section-titre" id="p-regularite"><h2>Régularité</h2><span class="etiquette">26 dernières semaines</span></div>
   <div class="carte" id="p-regul"></div>
@@ -177,6 +183,7 @@
     <p class="petit" style="margin-top:8px"><b>« Bats ça »</b> : le nombre de reps à faire aujourd'hui, une de plus que la dernière fois. Quand tu l'atteins sur toutes les séries, le poids monte (souvent à 9 reps sur les gros exercices, comme le fait ton coach).</p>
     <p class="petit" style="margin-top:8px"><b>Force</b> : ce que tu pourrais soulever une seule fois, estimé avec la formule d'Epley (charge × (1 + reps ÷ 30)). Ça permet de comparer 80 kg × 8 et 85 kg × 6.</p>
     <p class="petit" style="margin-top:8px"><b>Semaine complète</b> : tous tes full body prévus faits. Les séances bonus comptent en plus mais ne sont pas obligatoires.</p>
+    <p class="petit" style="margin-top:8px"><b>Bilans &amp; Photos IA</b> : un bilan toutes les 5 semaines en prise de masse (3 sem. en sèche). Tes photos face/dos/profil sont recalées automatiquement sur ton squelette (épaules ↔ hanches) sans jamais déformer ta largeur.</p>
     <p class="petit" style="margin-top:8px">Sans réseau à la salle, tes séries attendent dans le téléphone et partent dès que ça revient.</p>
   </div>
   <p class="petit" style="text-align:center;margin-top:14px" id="r-version"></p>
@@ -204,7 +211,7 @@
   <button data-e="nutrition"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3v8a2 2 0 0 0 2 2v8M11 3v8a2 2 0 0 1-2 2M17 21V3c-2 0-3 2-3 6s1 5 3 5"/></svg>Nutrition</button>
 </nav>
 
-<script src="demo.js?v=202611302208"></script>
-<script src="app.js?v=202611302208"></script>
+<script src="demo.js?v=202612010745"></script>
+<script src="app.js?v=202612010745"></script>
 </body>
 </html>

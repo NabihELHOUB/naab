@@ -98,9 +98,194 @@ const DEMO_API = (function () {
     'traction pronation|full body 1': { action: 'garder', poids: 0, reps_vise: 12, seuil: 12, raison: '' },
     'rdl|full body 1': { action: 'garder', poids: 90, reps_vise: 11, seuil: 12, raison: '' }
   };
-  const mens = (date, f) => ({ date, taille: 79 - f * 1.5 + (f > 1 ? (f - 1) * 1.6 : 0), bras: 33.5 + f * 1.4, poitrine: 98 + f * 2, cuisses: 55 + f * 1.8, epaules: 114 + f * 2.2, hanches: 94 + f * 1.1, avant_bras: 28.4 + f * .6, mollets: 36.5 + f * .4, cou: 37 + f * .8 });
-  const mensurations = [mens(jour(-400), 0), mens(jour(-300), .3), mens(jour(-220), .5), mens(jour(-150), 1), mens(jour(-90), 1.4), mens(jour(-40), 1.8), mens(jour(-8), 2.1)]
-    .map(m => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, typeof v === 'number' ? Math.round(v * 10) / 10 : v])));
+  const mens = (date, f, tailleOverride) => ({
+    date,
+    taille: tailleOverride ?? (74.5 - f * 1.9),
+    bras: 31.5 + f * 1.25,
+    poitrine: 88.5 + f * 1.7,
+    cuisses: 51.5 + f * 1.5,
+    epaules: 107.5 + f * 2.2,
+    hanches: 84.5 - f * 1.1,
+    avant_bras: 26.2 + f * 0.65,
+    mollets: 32.2 + f * 0.4,
+    cou: 33.2 + f * 1.55
+  });
+  const mensurations = [
+    mens(jour(-390), 0.0, 74.0),
+    mens(jour(-300), 0.5, 72.5),
+    mens(jour(-220), 0.9, 71.8),
+    mens(jour(-150), 1.25, 71.5),
+    mens(jour(-95), 1.55, 72.0),
+    mens(jour(-63), 1.75, 72.0),
+    mens(jour(-8), 2.05, 70.5)
+  ].map(m => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, typeof v === 'number' ? Math.round(v * 10) / 10 : v])));
+
+  const H_CM = 182;
+  const enrichirDemo = () => mensurations.map(m => {
+    const pr = poids.reduce((best, p) => Math.abs(new Date(p[0]) - new Date(m.date)) < Math.abs(new Date(best[0]) - new Date(m.date)) ? p : best, poids[0]);
+    const kgBrut = pr ? pr[1] : 70.5, kgLisse = pr ? pr[2] : 70.9;
+    const whtr = Math.round((m.taille / H_CM) * 1000) / 1000;
+    const vtaper = Math.round((m.epaules / m.taille) * 100) / 100;
+    const bf_rfm = Math.round((64 - 20 * (H_CM / m.taille)) * 10) / 10;
+    const mm = Math.round(kgLisse * (1 - bf_rfm / 100) * 10) / 10;
+    const ffmi = Math.round((mm / ((H_CM / 100) ** 2) + 6.1 * (1.8 - H_CM / 100)) * 10) / 10;
+    return { ...m, poids_brut: kgBrut, poids_lisse: kgLisse, whtr, vtaper, poitrine_taille: Math.round((m.poitrine / m.taille) * 100) / 100, bf_rfm, masse_maigre: mm, ffmi, biais_cou_navy: m.cou > 34 ? 3.2 : 0 };
+  });
+
+  // 4 dates de photos simulées (avec décalages réalistes de distance/cadrage corrigés par le recalage 4-DOF)
+  const photosDates = [jour(-390), jour(-150), jour(-63), jour(-8)];
+  const photosCustom = {};
+  const photosMeta = {};
+  const initMetaDemo = () => {
+    const cfg = [
+      { d: photosDates[0], prog: 0.0, cx: 0.46, sy: 0.27, tronc: 0.205, luma: 96 },
+      { d: photosDates[1], prog: 0.45, cx: 0.53, sy: 0.24, tronc: 0.235, luma: 112 },
+      { d: photosDates[2], prog: 0.75, cx: 0.48, sy: 0.26, tronc: 0.218, luma: 104 },
+      { d: photosDates[3], prog: 1.0, cx: 0.55, sy: 0.25, tronc: 0.255, luma: 119 }
+    ];
+    cfg.forEach(c => {
+      ['face', 'dos', 'profil'].forEach((vue, vi) => {
+        const cx = c.cx + (vi === 1 ? -0.04 : vi === 2 ? -0.02 : 0);
+        const sy = c.sy + (vi === 1 ? 0.01 : 0);
+        const tr = c.tronc * (vi === 1 ? 1.08 : 1);
+        const epW = tr * (1.52 + 0.28 * c.prog), taW = tr * (0.98 - 0.07 * c.prog);
+        photosMeta[`bilan-${c.d}-${vue}.jpg`] = {
+          largeur_px: 540, hauteur_px: 900,
+          centre_epaules: [Math.round(cx * 1000) / 1000, Math.round(sy * 1000) / 1000],
+          centre_hanches: [Math.round((cx + 0.004) * 1000) / 1000, Math.round((sy + tr) * 1000) / 1000],
+          hauteur_tronc: Math.round(tr * 1000) / 1000,
+          luma_torse: c.luma, luma_fond: c.luma - 6, asymetrie_lumiere: 8.5,
+          ...(vue === 'profil'
+            ? { ratio_ventre_poitrine: Math.round((0.93 - 0.08 * c.prog) * 1000) / 1000 }
+            : {
+                largeur_epaules: Math.round(epW * 1000) / 1000,
+                largeur_taille: Math.round(taW * 1000) / 1000,
+                ratio_vtaper: Math.round((epW / taW) * 1000) / 1000,
+                ratio_dorsaux_taille: Math.round(((epW * 1.05) / taW) * 1000) / 1000
+              }),
+          _prog: c.prog
+        };
+      });
+    });
+  };
+  initMetaDemo();
+
+  function genererPhotoDemoBase64(nom) {
+    if (photosCustom[nom]) return photosCustom[nom];
+    const m = photosMeta[nom];
+    if (!m || typeof document === 'undefined') return null;
+    const vue = /-dos\.jpg$/.test(nom) ? 'dos' : /-profil\.jpg$/.test(nom) ? 'profil' : 'face';
+    const cv = document.createElement('canvas'); cv.width = 540; cv.height = 900;
+    const g = cv.getContext('2d'), W = 540, H = 900;
+    const lum = m.luma_torse || 110, fnd = Math.round(lum * 0.42);
+    const bg = g.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, `rgb(${fnd + 18},${fnd + 19},${fnd + 22})`);
+    bg.addColorStop(1, `rgb(${fnd - 8},${fnd - 7},${fnd - 4})`);
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    // Cadre de porte discret en fond pour visualiser le vrai changement d'échelle/cadrage en mode Brut vs Recalé IA
+    g.strokeStyle = `rgba(255,255,255,0.07)`; g.lineWidth = 3;
+    g.strokeRect(W * 0.16, H * 0.06, W * 0.68, H * 0.86);
+
+    const sx = m.centre_epaules[0] * W, sy = m.centre_epaules[1] * H;
+    const hy = m.centre_hanches[1] * H, tr = hy - sy, pr = m._prog ?? 0.8;
+    const skin = Math.min(225, Math.round(lum * 1.55));
+    g.fillStyle = `rgb(${skin},${Math.round(skin * 0.86)},${Math.round(skin * 0.74)})`;
+    // Tête & cou
+    g.beginPath(); g.ellipse(sx, sy - tr * 0.46, tr * 0.20, tr * 0.25, 0, 0, Math.PI * 2); g.fill();
+    g.fillRect(sx - tr * 0.11 * (1 + 0.14 * pr), sy - tr * 0.24, tr * 0.22 * (1 + 0.14 * pr), tr * 0.26);
+
+    if (vue === 'profil') {
+      const pec = tr * (0.34 + 0.08 * pr), ventre = tr * (0.28 - 0.04 * pr), dosP = tr * (0.28 + 0.06 * pr);
+      g.beginPath();
+      g.moveTo(sx - dosP, sy);
+      g.quadraticCurveTo(sx - dosP * 1.12, sy + tr * 0.35, sx - tr * 0.22, sy + tr * 0.72);
+      g.quadraticCurveTo(sx - tr * 0.30, hy, sx - tr * 0.22, hy + tr * 0.18);
+      g.lineTo(sx - tr * 0.18, hy + tr * 1.45);
+      g.lineTo(sx + tr * 0.14, hy + tr * 1.45);
+      g.lineTo(sx + tr * (0.20 + 0.04 * pr), hy + tr * 0.18);
+      g.lineTo(sx + ventre, sy + tr * 0.68);
+      g.quadraticCurveTo(sx + pec * 1.08, sy + tr * 0.30, sx + pec * 0.65, sy);
+      g.closePath(); g.fill();
+      g.fillStyle = '#1E2025';
+      g.fillRect(sx - tr * 0.26, hy - tr * 0.06, tr * 0.48 + ventre * 0.25, tr * 0.26);
+    } else {
+      const ep = tr * (0.76 + 0.15 * pr), lat = tr * (0.66 + 0.17 * pr), tai = tr * (0.49 - 0.035 * pr), han = tr * 0.53;
+      const bras = tr * (0.17 + 0.045 * pr), cuisse = tr * (0.25 + 0.045 * pr);
+      g.beginPath();
+      g.moveTo(sx - ep, sy);
+      g.lineTo(sx + ep, sy);
+      g.quadraticCurveTo(sx + ep + bras * 0.6, sy + tr * 0.35, sx + ep + bras * 0.35, sy + tr * 0.92);
+      g.lineTo(sx + ep - bras * 0.45, sy + tr * 0.92);
+      g.lineTo(sx + lat, sy + tr * 0.36);
+      g.quadraticCurveTo(sx + tai, sy + tr * 0.70, sx + han, hy);
+      g.lineTo(sx + han * 0.92, hy + tr * 1.45);
+      g.lineTo(sx + han * 0.92 - cuisse, hy + tr * 1.45);
+      g.lineTo(sx, hy + tr * 0.22);
+      g.lineTo(sx - han * 0.92 + cuisse, hy + tr * 1.45);
+      g.lineTo(sx - han * 0.92, hy + tr * 1.45);
+      g.lineTo(sx - han, hy);
+      g.quadraticCurveTo(sx - tai, sy + tr * 0.70, sx - lat, sy + tr * 0.36);
+      g.lineTo(sx - ep + bras * 0.45, sy + tr * 0.92);
+      g.lineTo(sx - ep - bras * 0.35, sy + tr * 0.92);
+      g.quadraticCurveTo(sx - ep - bras * 0.6, sy + tr * 0.35, sx - ep, sy);
+      g.closePath(); g.fill();
+      // Ombres anatomiques discrètes (clavicules / grand dorsal)
+      g.strokeStyle = `rgba(0,0,0,0.16)`; g.lineWidth = 2.5;
+      if (vue === 'face') {
+        g.beginPath(); g.moveTo(sx - ep * 0.55, sy + tr * 0.30); g.quadraticCurveTo(sx - ep * 0.1, sy + tr * 0.34, sx - ep * 0.05, sy + tr * 0.15); g.stroke();
+        g.beginPath(); g.moveTo(sx + ep * 0.55, sy + tr * 0.30); g.quadraticCurveTo(sx + ep * 0.1, sy + tr * 0.34, sx + ep * 0.05, sy + tr * 0.15); g.stroke();
+      } else {
+        g.beginPath(); g.moveTo(sx, sy + tr * 0.06); g.lineTo(sx, sy + tr * 0.75); g.stroke();
+      }
+      // Slip sobre
+      g.fillStyle = '#1E2025';
+      g.beginPath();
+      g.moveTo(sx - han, hy - tr * 0.05); g.lineTo(sx + han, hy - tr * 0.05);
+      g.lineTo(sx + han * 0.95, hy + tr * 0.20); g.lineTo(sx, hy + tr * 0.25); g.lineTo(sx - han * 0.95, hy + tr * 0.20);
+      g.closePath(); g.fill();
+    }
+    const b64 = cv.toDataURL('image/jpeg', 0.85).split(',')[1];
+    photosCustom[nom] = b64;
+    return b64;
+  }
+
+  const construireBilanPhysiqueDemo = () => {
+    const bilans = enrichirDemo();
+    const der = bilans[bilans.length - 1];
+    const proch = jour(-8 + 35);
+    const rest = Math.round((new Date(proch + 'T12:00') - new Date(AUJ + 'T12:00')) / 864e5);
+    return {
+      hauteur_cm: H_CM,
+      cou_ref_cm: 33.2,
+      seuils_bruit: { taille: 0.8, hanches: 0.8, epaules: 1.0, poitrine: 1.0, bras: 0.5, avant_bras: 0.5, cuisses: 1.0, mollets: 0.5, cou: 0.5 },
+      echeance: {
+        dernier_date: der.date,
+        jours_ecoules: 8,
+        cadence_jours: 35,
+        prochain_date: proch,
+        jours_restants: rest,
+        statut: rest <= 0 ? 'a_faire' : rest <= 5 ? 'bientot' : 'ok',
+        alerte_active: false,
+        date_comparaison_conseillee: bilans[bilans.length - 2].date,
+        raison: 'Prise de masse propre : toutes les 5 semaines (35 j) — plus tôt, le ruban ne mesure que l\'eau et l\'erreur de pose (±0,5 à 1 cm).'
+      },
+      bilans,
+      verdict_recent: {
+        du: bilans[bilans.length - 2].date, au: der.date, jours: 55, code: 'P_RECOMP', ton: 'bon',
+        titre: 'Recomposition corporelle (taille en baisse, force en hausse)',
+        resume: 'Poids lissé quasi stable (+0,2 kg) pendant que la taille perd −1,5 cm et que la force monte (+7 %).',
+        action: 'Garde ta cible actuelle (2 450 kcal) jusqu\'au prochain bilan à 5 semaines.',
+        dp_lisse: 0.2, dp_brut: 0.0, d_taille: -1.5, d_hanches: -0.5, d_force_pct: 7.2, a_plat: false, gains_muscle: [['epaules', 1.0]]
+      },
+      verdict_prise_masse: {
+        du: bilans[0].date, au: der.date, jours: 382, code: 'P1_PEPITE', ton: 'bon',
+        titre: 'Prise de muscle ultra-propre',
+        resume: 'Taille en recul (−3,5 cm) pour +4,1 kg gagnés et 5 zones musculaires en hausse (force +22 %).',
+        action: 'Ne change rien : le surplus construit du muscle sec.',
+        dp_lisse: 4.1, dp_brut: 4.0, d_taille: -3.5, d_hanches: -2.2, d_force_pct: 22.0, a_plat: false, gains_muscle: [['epaules', 4.5], ['poitrine', 3.5], ['bras', 2.6], ['cuisses', 3.1], ['avant_bras', 1.3]]
+      }
+    };
+  };
 
   const n28 = nutrition.slice(-28), kMoy = Math.round(n28.reduce((a, b) => a + b[1], 0) / n28.length);
   const semPasses = semaine.filter(x => x.date < AUJ && x.etat !== 'repos');
@@ -119,7 +304,10 @@ const DEMO_API = (function () {
       signaux: [{ exo: 'Tempo Bench', seance: 'Full Body 1', raison: 'même charge depuis 4 séances sans progrès : à regarder' }],
       montees: [{ exo: 'Squat', seance: 'Full Body 1', poids: '85' }, { exo: 'Rowing barre', seance: 'Full Body 2', poids: '72,5' }]
     },
-    mensurations, photos: []
+    mensurations,
+    bilan_physique: construireBilanPhysiqueDemo(),
+    photos: [...photosDates].sort(),
+    photos_meta: JSON.parse(JSON.stringify(photosMeta))
   });
   const accueil = () => ({
     aujourdhui: AUJ, lu_le: new Date().toISOString(), semaine,
@@ -136,7 +324,7 @@ const DEMO_API = (function () {
   });
 
   return async function (action, d) {
-    await new Promise(r => setTimeout(r, 120 + Math.random() * 140));
+    await new Promise(r => setTimeout(r, 90 + Math.random() * 110));
     switch (action) {
       case 'accueil': return accueil();
       case 'resume': return resume();
@@ -160,7 +348,28 @@ const DEMO_API = (function () {
         };
         return { ok: true, changes: ['H13', 'H15', 'H25'], cibles: JSON.parse(JSON.stringify(ciblesDemo)) };
       }
-      case 'photo': throw new Error('pas de photos en mode exemple');
+      case 'enregistrer_bilan': {
+        const entree = { date: d.date };
+        ['cou', 'taille', 'hanches', 'epaules', 'poitrine', 'bras', 'avant_bras', 'cuisses', 'mollets'].forEach(k => {
+          if (d[k] != null && d[k] !== '') entree[k] = Math.round(parseFloat(String(d[k]).replace(',', '.')) * 10) / 10;
+        });
+        const idx = mensurations.findIndex(m => m.date === d.date);
+        if (idx >= 0) Object.assign(mensurations[idx], entree);
+        else { mensurations.push(entree); mensurations.sort((a, b) => a.date < b.date ? -1 : 1); }
+        return { ok: true, date: d.date, mensurations: JSON.parse(JSON.stringify(mensurations)), bilan_physique: construireBilanPhysiqueDemo() };
+      }
+      case 'enregistrer_photo_bilan': {
+        const nom = `bilan-${d.date}-${d.vue}.jpg`;
+        photosCustom[nom] = String(d.base64 || '').replace(/^data:image\/\w+;base64,/, '');
+        if (d.meta) photosMeta[nom] = d.meta;
+        if (!photosDates.includes(d.date)) { photosDates.push(d.date); photosDates.sort(); }
+        return { ok: true, nom, photos: [...photosDates], meta: photosMeta[nom] || null };
+      }
+      case 'photo': {
+        const base64 = genererPhotoDemoBase64(d.nom);
+        if (!base64) throw new Error('photo introuvable');
+        return { base64, type: 'image/jpeg' };
+      }
       default: throw new Error('action inconnue');
     }
   };
