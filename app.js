@@ -619,7 +619,7 @@ function ouvrirExo(i, deverrouille = false) {
   const barre = kg && kg > 20 && BARRE.test(e.nom) && !PAS_BARRE.test(e.nom) ? dessinBarre(o?.action === 'monter' ? o.poids : kg) : '';
   const cibleReps = o?.reps || '';
   $('#f-etape').textContent = 'Exercice ' + (pos + 1) + ' sur ' + T.length + (lectureSeule ? ' · aperçu copie' : '');
-  $('#f-defile').innerHTML = `<h2 class="exo-titre">${esc(e.nom.replace(/^\+\s*/, ''))}</h2>
+  $('#f-defile').innerHTML = `${lectureSeule ? '' : htmlDemo(e.nom)}<h2 class="exo-titre">${esc(e.nom.replace(/^\+\s*/, ''))}</h2>
     <div>${e.set ? `<span class="pastille">${esc(e.set)} série${String(e.set).trim() === '1' ? '' : 's'}</span>` : ''}${e.rpe ? `<span class="pastille">effort ${esc(e.rpe)}${/^\s*\d+([.,]\d+)?\s*$/.test(e.rpe) ? '/10' : ''}</span>` : ''}${e.repos ? `<span class="pastille">repos ${esc(e.repos)}</span>` : ''}${e.objectif ? `<span class="pastille">${esc(e.objectif)}</span>` : ''}</div>
     ${avisCopie}${videoDemandee(S, e)}${bats}${barre}
     <div class="series-tete" id="f-series-tete">${teteSeries(false)}</div>
@@ -730,6 +730,22 @@ function basculerPlus(e, redessiner) {
 const lienPlus = plus => (plus ? `<p class="aide-plus"><b>Propres</b> : reps avec une technique propre, elles seules comptent pour tes objectifs. <b>+ après</b> : reps de triche ou partielles faites après l'échec, quand Lucas l'autorise (« Echec + 4 »). Écrit « 10+4 » dans la V2.7.</p>` : '')
   + `<button type="button" class="lien lien-plus" id="f-plus-bascule">${plus ? 'Retirer la colonne « + après »' : '+ Reps en plus après l\'échec (ex. 10+4)'}</button>`;
 
+// v2.6 : démonstration animée en boucle (le personnage de Naab fait l'exercice). Fichiers dans img/demos/.
+const DEMOS = [
+  [/\bsquat\b/i, 'squat', /front|hack|split|bulgar|goblet|sissy|pistol|presse|leg press|smith/i],
+  [/bayesian/i, 'bayesian-curl'],
+  [/french\s*press/i, 'french-press']
+];
+function demoDe(nom) {
+  const n = nomSans(nom);
+  const d = DEMOS.find(([re, , sauf]) => re.test(n) && !(sauf && sauf.test(n)));
+  return d ? d[1] : null;
+}
+function htmlDemo(nom, petit) {
+  const f = demoDe(nom); if (!f) return '';
+  const calme = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  return `<div class="demo-exo${petit ? ' petit' : ''}"><video src="img/demos/${f}.mp4" poster="img/demos/${f}.jpg" muted loop playsinline ${calme ? 'controls' : 'autoplay'} preload="metadata" aria-label="Démonstration : ${esc(nomSans(nom))}"></video></div>`;
+}
 function videoDemandee(S, e) {
   if (!e.video) return '';
   const d = S.date.split('-'), jma = `${d[2]}-${d[1]}-${d[0].slice(2)}`;
@@ -784,7 +800,8 @@ function ouvrirSuperset(G, T) {
   const M = EXO.membres, dernier = M[M.length - 1].e, type = nomComplexe(G.length);
   const tours = Math.max(...M.map(m => m.series.length));
   $('#f-etape').textContent = `Exercices ${posD + 1} et ${posF + 1} sur ${T.length} · ${type.toLowerCase()}`;
-  $('#f-defile').innerHTML = `<div class="sup-type">${type}</div>
+  const demos = M.map(m => htmlDemo(m.e.nom, true)).filter(Boolean);
+  $('#f-defile').innerHTML = `${demos.length ? `<div class="demos-sup">${demos.join('')}</div>` : ''}<div class="sup-type">${type}</div>
     <h2 class="exo-titre">${M.map(m => esc(nomSans(m.e.nom))).join(' <span class="sup-plus">+</span> ')}</h2>
     <p class="sup-aide">Enchaîne ${M.map(m => '<b>' + m.lettre + '</b>').join(' puis ')} sans pause, puis repos${dernier.repos && !RE_COMPLEXE.test(dernier.repos) ? ' ' + esc(dernier.repos) : ''}. ${tours} tour${tours > 1 ? 's' : ''}.</p>
     ${M.map((m, mi) => {

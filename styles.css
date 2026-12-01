@@ -617,3 +617,8 @@ h3{font-size:16.5px;font-weight:750;letter-spacing:-.25px}
 .bandeau-video b{color:var(--encre);font-size:14px}
 .bandeau-video .btn{align-self:flex-start}
 .aide-plus{margin-top:12px;font-size:12.5px;line-height:1.45;color:var(--encre-2)}.aide-plus b{color:var(--encre)}
+/* Démonstration animée de l'exercice (planche manga : fond blanc, dans les deux thèmes) */
+.demo-exo{margin:-2px auto 12px;width:min(100%,240px);aspect-ratio:1;border-radius:22px;overflow:hidden;background:#fff;box-shadow:inset 0 0 0 1px var(--trait)}
+.demo-exo video{width:100%;height:100%;display:block;object-fit:cover}
+.demos-sup{display:flex;gap:8px;justify-content:center;margin-bottom:12px}
+.demo-exo.petit{width:min(48%,200px);margin:0}
