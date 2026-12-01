@@ -744,7 +744,9 @@ function demoDe(nom) {
 function htmlDemo(nom, petit) {
   const f = demoDe(nom); if (!f) return '';
   const calme = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  return `<div class="demo-exo${petit ? ' petit' : ''}"><video src="img/demos/${f}.mp4" poster="img/demos/${f}.jpg" muted loop playsinline ${calme ? 'controls' : 'autoplay'} preload="metadata" aria-label="Démonstration : ${esc(nomSans(nom))}"></video></div>`;
+  // Détourée (fond transparent) : HEVC + alpha pour Safari/iPhone d'abord, WebM VP9 + alpha pour Chrome.
+  return `<div class="demo-exo${petit ? ' petit' : ''}"><video poster="img/demos/${f}.webp" muted loop playsinline ${calme ? '' : 'autoplay'} preload="auto" aria-label="Démonstration : ${esc(nomSans(nom))}">
+    <source src="img/demos/${f}.mov" type='video/mp4; codecs="hvc1"'><source src="img/demos/${f}.webm" type="video/webm"></video></div>`;
 }
 function videoDemandee(S, e) {
   if (!e.video) return '';
