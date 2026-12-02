@@ -839,11 +839,18 @@ function demoDe(nom) {
 }
 function htmlDemo(nom, petit) {
   const f = demoDe(nom); if (!f) return '';
-  const calme = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  // Image WebP animée, générée SANS fond, transparence sans perte. Pas de vidéo : les vidéos à transparence
-  // (HEVC/VP9) laissaient ressortir sur iPhone la couleur cachée du fond (gris, rouge, violet…).
-  return `<div class="demo-exo${petit ? ' petit' : ''}"><img src="img/demos/${f}${calme ? '' : '-boucle'}.webp" alt="Démonstration : ${esc(nomSans(nom))}" decoding="async"></div>`;
+  // Les 16 images sont côte à côte dans une seule image (transparence sans perte, générée SANS fond) et l'appli
+  // les fait défiler elle-même : ni vidéo (fond coloré sur iPhone), ni image animée (figée par « Réduire les
+  // animations » / lecture auto des images animées de l'iPhone). Toujours animée : Nabih la veut animée.
+  return `<div class="demo-exo${petit ? ' petit' : ''}"><div class="demo-cadre"><img src="img/demos/${f}-planche.webp" alt="Démonstration : ${esc(nomSans(nom))}" decoding="async" onload="this.parentNode.style.aspectRatio=(this.naturalWidth/${DEMO_IMAGES})+'/'+this.naturalHeight"></div></div>`;
 }
+const DEMO_IMAGES = 16;
+let demoImage = 0;
+setInterval(() => {
+  const l = document.querySelectorAll('.demo-cadre img'); if (!l.length) return;
+  demoImage = (demoImage + 1) % DEMO_IMAGES;
+  l.forEach(i => { i.style.transform = `translateX(${-demoImage * 100 / DEMO_IMAGES}%)`; });
+}, 156);
 function videoDemandee(S, e) {
   if (!e.video) return '';
   const d = S.date.split('-'), jma = `${d[2]}-${d[1]}-${d[0].slice(2)}`;
