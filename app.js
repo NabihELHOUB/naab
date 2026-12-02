@@ -17,7 +17,7 @@ function urlScriptValide(u) {
 })();
 const PARAMS = new URLSearchParams(location.search);
 let DEMO = PARAMS.has('demo') || sessionStorage.getItem('naab_demo') === '1';
-const VERSION = '2.6 · 01/12/2026';
+const VERSION = '2.7 · 02/12/2026';
 const reglages = () => ({ url: localStorage.getItem('naab_url') || '', jeton: localStorage.getItem('naab_jeton') || '' });
 const branche = () => DEMO || !!(reglages().url && reglages().jeton);
 const CLE = k => (DEMO ? 'demo_' : 'naab_') + k;
@@ -62,11 +62,24 @@ async function appel(action, donnees = {}) {
   if (DEMO) return DEMO_API(action, donnees);
   const r = reglages();
   if (!r.url || !r.jeton) throw new Error('pas branché');
-  const rep = await fetch(r.url, { method: 'POST', body: JSON.stringify(Object.assign({ action, jeton: r.jeton }, donnees)) });
-  const json = await rep.json();
+  // Lectures : 25 s maximum, puis message clair + Réessayer (plus jamais d'écran qui tourne dans le vide).
+  // Écritures : 90 s (une photo de bilan peut être longue à envoyer).
+  const lecture = LECTURES.has(action), ctrl = new AbortController();
+  const minut = setTimeout(() => ctrl.abort(), lecture ? 25e3 : 90e3);
+  let txt;
+  try {
+    const rep = await fetch(r.url, { method: 'POST', body: JSON.stringify(Object.assign({ action, jeton: r.jeton }, donnees)), signal: ctrl.signal });
+    txt = await rep.text();
+  } catch (e) {
+    if (e.name === 'AbortError') throw new Error('Le script Google met trop de temps à répondre');
+    throw new Error(navigator.onLine ? 'Le script Google ne répond pas' : 'Pas de réseau');
+  } finally { clearTimeout(minut); }
+  let json;
+  try { json = JSON.parse(txt); } catch (e) { throw new Error('Google a renvoyé une erreur au lieu de tes données'); }
   if (json.erreur) throw new Error(json.erreur);
   return json;
 }
+const LECTURES = new Set(['accueil', 'seance', 'resume', 'onglet', 'photo', 'rechercher_aliment', 'infos_semaine', 'test']);
 
 // ---------- File d'attente (pas de réseau à la salle) ----------
 const file = () => lire('file') || [];
@@ -108,6 +121,7 @@ function aller(nom, ancre) {
   if (nom === 'nutrition') dessinerNutrition();
   if (nom === 'reglages') dessinerReglages();
 }
+window.naabAller = (nom, ancre) => { if (ONGLETS.includes(nom) || nom === 'reglages') aller(nom, ancre); };
 $$('#onglets button').forEach(b => b.onclick = () => { if (b.dataset.e === ecranActuel) window.scrollTo({ top: 0, behavior: 'smooth' }); else aller(b.dataset.e); });
 document.addEventListener('click', e => {
   const obj = e.target.closest('[data-ouvrir-obj]');
@@ -169,14 +183,65 @@ function rythmePoidsMois() {
   return null;
 }
 
-async function charger() {
-  A = lire('accueil'); R = lire('resume');
+// État du chargement de chaque bloc de données : 'attente' | 'ok' | message d'erreur.
+// Un écran sans copie locale affiche un message clair + Réessayer au lieu de tourner dans le vide.
+const ETAT = { accueil: 'attente', resume: 'attente' };
+let chargeEnCours = null;
+function boiteErreur(msg, ou) {
+  return `<div class="vide-etat" style="grid-column:1/-1"><span class="main-ecrite">${navigator.onLine ? 'Pas pu charger.' : 'Pas de réseau.'}</span>${esc(msg)}<br><button type="button" class="btn second mini" style="margin:12px auto 0" data-reessayer="${ou || ''}">Réessayer</button></div>`;
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-reessayer]'); if (b) { b.disabled = true; b.textContent = 'Chargement…'; charger(true); } });
+// Le téléphone garde chaque séance consultée : on oublie celles de plus de 90 jours (la mémoire locale est limitée).
+function purgerVieillesSeances() {
+  try {
+    const limite = decaler(AUJ, -90), pre = CLE('seance_');
+    Object.keys(localStorage).forEach(k => { const m = k.startsWith(pre) && k.match(/(\d{4}-\d\d-\d\d)$/); if (m && m[1] < limite) localStorage.removeItem(k); });
+  } catch (e) { }
+}
+function charger(force) {
+  if (chargeEnCours && !force) return chargeEnCours;
+  A = A || lire('accueil'); R = R || lire('resume');
   if (A) dessinerAccueil();
+  if (ecranActuel === 'progres') dessinerProgres();
+  if (ecranActuel === 'nutrition') dessinerNutrition();
+  ETAT.accueil = ETAT.resume = 'attente';
   if (!A || A.aujourdhui !== AUJ || Date.now() - new Date(A.lu_le || 0) > 5 * 60e3) $('#maj').textContent = 'Mise à jour depuis tes fichiers…';
-  const pA = appel('accueil', { date: AUJ }).then(x => { A = x; garder('accueil', x); Object.entries(x.seances || {}).forEach(([d, s]) => garder('seance_' + d, s)); dessinerAccueil(); if (ecranActuel === 'seance') rafraichirSeance(x.seances?.[jourChoisi]); if (ecranActuel === 'nutrition') dessinerNutrition(); })
-    .catch(e => { if (e.message === 'pas branché') return montrerBienvenue(); if (!A) $('#salut').textContent = 'Pas de réseau pour l\'instant.'; bandeau(navigator.onLine ? 'Le script Google ne répond pas' : 'Hors ligne'); setTimeout(() => bandeau(''), 3500); });
-  const pR = appel('resume').then(x => { R = x; garder('resume', x); dessinerAccueil(); if (ecranActuel === 'progres') dessinerProgres(); if (ecranActuel === 'nutrition') dessinerNutrition(); }).catch(() => { });
-  await Promise.allSettled([pA, pR]);
+  if (!A) $('#salut').textContent = 'Salut Naab.';
+  const pA = appel('accueil', { date: AUJ }).then(x => {
+    A = x; garder('accueil', x); ETAT.accueil = 'ok';
+    const ts = Date.now();
+    Object.entries(x.seances || {}).forEach(([d, s]) => { garder('seance_' + d, s); garder('seance_ts_' + d, ts); });
+    purgerVieillesSeances();
+    dessinerAccueil();
+    if (ecranActuel === 'seance') { if (SEANCE) rafraichirSeance(x.seances?.[jourChoisi]); else if (x.seances?.[jourChoisi]) chargerSeance(jourChoisi); }
+    if (ecranActuel === 'nutrition') dessinerNutrition();
+  }).catch(e => {
+    if (e.message === 'pas branché') return montrerBienvenue();
+    ETAT.accueil = e.message;
+    if (A) dessinerAccueil();
+    if (!A) {
+      $('#salut').textContent = navigator.onLine ? 'Pas pu lire tes fichiers.' : 'Pas de réseau pour l\'instant.';
+      $('#quoi').innerHTML = esc(e.message) + '.';
+      $('#b-seance-jour').textContent = 'Réessayer'; $('#b-seance-jour').onclick = () => { $('#b-seance-jour').textContent = 'Chargement…'; charger(true); };
+    }
+    $('#maj').innerHTML = (A ? 'Copie du ' + new Date(A.lu_le || Date.now()).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' · ' : '') + esc(e.message) + ' · <button type="button" class="lien" data-reessayer>Réessayer</button>';
+    if (ecranActuel === 'seance' && !SEANCE) chargerSeance(jourChoisi);
+    bandeau(navigator.onLine ? 'Le script Google ne répond pas' : 'Hors ligne');
+    setTimeout(() => bandeau(''), 3500);
+  });
+  const pR = appel('resume').then(x => {
+    R = x; garder('resume', x); ETAT.resume = 'ok';
+    dessinerAccueil();
+    if (ecranActuel === 'progres') dessinerProgres();
+    if (ecranActuel === 'nutrition') dessinerNutrition();
+  }).catch(err => {
+    if (err.message === 'pas branché') return;
+    ETAT.resume = err.message;
+    if (ecranActuel === 'progres') dessinerProgres();
+    if (ecranActuel === 'nutrition') dessinerNutrition();
+  });
+  chargeEnCours = Promise.allSettled([pA, pR]).then(() => { chargeEnCours = null; });
+  return chargeEnCours;
 }
 
 // =====================================================================================
@@ -193,11 +258,11 @@ function dessinerAccueil() {
   const faites = travail.filter(e => fait(e.rep)).length;
   let salut, quoi = '', bouton = 'Commencer la séance', cible = AUJ;
   const vide = (A.semaine || []).length && A.semaine.every(s => s.etat === 'repos' && !s.total);
-  if (A.aujourdhui && A.aujourdhui !== AUJ) { salut = 'Salut Naab.'; quoi = 'Lecture de ta semaine…'; bouton = 'Ouvrir la séance'; }
+  if (A.aujourdhui && A.aujourdhui !== AUJ) { salut = 'Salut Naab.'; quoi = ETAT.accueil !== 'attente' && ETAT.accueil !== 'ok' ? esc(ETAT.accueil) + '.' : 'Lecture de ta semaine…'; bouton = 'Ouvrir la séance'; }
   else if (vide) {
     salut = 'Semaine <span class="surligne">à venir</span>.';
     quoi = 'Semaine du ' + court(A.semaine[0].date) + ' pas encore écrite par ton coach.';
-    bouton = 'Voir mes progrès'; cible = null;
+    bouton = 'Voir ma semaine';
   }
   else if (!auj || auj.etat === 'vide') { salut = 'Salut Naab.'; quoi = 'Rien de prévu aujourd\'hui.'; bouton = 'Voir ma semaine'; }
   else if (auj.etat === 'barre') {
@@ -229,14 +294,15 @@ function dessinerAccueil() {
   }
   $('#salut').innerHTML = salut; $('#quoi').innerHTML = quoi;
   $('#b-seance-jour').textContent = bouton;
-  $('#b-seance-jour').onclick = () => { if (!cible) return aller('progres'); jourChoisi = cible; aller('seance'); };
+  // Le grand bouton ouvre TOUJOURS la séance du jour visé (jamais Progrès par surprise).
+  $('#b-seance-jour').onclick = () => { jourChoisi = cible || AUJ; aller('seance'); };
   dessinerSemaine(); dessinerTuiles(); dessinerRappelBilan(); dessinerMot(); dessinerRegularite(); dessinerCarteLucas();
   const lu = A.lu_le ? new Date(A.lu_le) : null;
   $('#maj').textContent = (lu ? 'Mis à jour à ' + lu.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '') + (DEMO ? ' · mode exemple' : '');
 }
 
 function dessinerSemaine() {
-  if (A.aujourdhui && A.aujourdhui !== AUJ) { $('#semaine').innerHTML = '<div class="squelette" style="height:56px;flex:1"></div>'; return; }
+  if (A.aujourdhui && A.aujourdhui !== AUJ) { $('#semaine').innerHTML = ETAT.accueil !== 'attente' && ETAT.accueil !== 'ok' ? '<p class="petit" style="flex:1;text-align:center">Semaine pas encore lue · <button type="button" class="lien" data-reessayer>Réessayer</button></p>' : '<div class="squelette" style="height:56px;flex:1"></div>'; return; }
   $('#semaine').innerHTML = (A.semaine || []).map((s, i) => {
     const sym = { fait: '✓', repos: '–', aujourdhui: '•', partiel: '½', manque: '×', avenir: '○', vide: '', barre: '≈' }[s.etat] || '';
     const mot = { fait: 'fait', repos: 'repos', aujourdhui: 'auj.', partiel: 'partiel', manque: 'manqué', avenir: 'prévu', vide: '', barre: 'copie' }[s.etat] || '';
@@ -440,15 +506,19 @@ function rafraichirSeance(se) { if (!se || !SEANCE || se.date !== SEANCE.date ||
 async function chargerSeance(date) {
   $('#jour-lib').textContent = (date === AUJ ? 'Aujourd\'hui · ' : '') + joli(date);
   afficherSync(); MODIFIE = false;
-  const g = lire('seance_' + date);
-  if (g) { SEANCE = g; dessinerSeance(); }
-  else { SEANCE = null; dessinerExtrasSeance(null); $('#seance-nom').textContent = ''; $('#fil').innerHTML = ''; $('#seance-resume').textContent = ''; $('#seance-carburant')?.classList.add('cache'); $('#seance-action').innerHTML = ''; $('#liste-exos').innerHTML = '<div class="squelette" style="height:66px"></div><div class="squelette" style="height:66px"></div><div class="squelette" style="height:66px"></div>'; }
+  const g = lire('seance_' + date), ts = lire('seance_ts_' + date) || 0;
+  if (g) {
+    SEANCE = g; dessinerSeance();
+    if (Date.now() - ts < 5 * 60e3) return;
+  } else {
+    SEANCE = null; dessinerExtrasSeance(null); $('#seance-nom').textContent = ''; $('#fil').innerHTML = ''; $('#seance-resume').textContent = ''; $('#seance-carburant')?.classList.add('cache'); $('#seance-action').innerHTML = ''; $('#liste-exos').innerHTML = '<div class="squelette" style="height:66px"></div><div class="squelette" style="height:66px"></div><div class="squelette" style="height:66px"></div>';
+  }
   try {
     const frais = await appel('seance', { date });
-    garder('seance_' + date, frais);
+    garder('seance_' + date, frais); garder('seance_ts_' + date, Date.now());
     if (jourChoisi !== date) return;
     if (!SEANCE) { SEANCE = frais; dessinerSeance(); } else rafraichirSeance(frais);
-  } catch (e) { if (!SEANCE) $('#liste-exos').innerHTML = `<div class="vide-etat"><span class="main-ecrite">Pas de réseau.</span>Ta séance s'affichera dès que ça revient.<br><button class="btn second mini" style="margin-top:12px" onclick="chargerSeance(jourChoisi)">Réessayer</button></div>`; }
+  } catch (e) { if (!SEANCE && jourChoisi === date) $('#liste-exos').innerHTML = `<div class="vide-etat"><span class="main-ecrite">${navigator.onLine ? 'Pas pu charger.' : 'Pas de réseau.'}</span>${esc(e.message)}. Ta séance s'affichera dès que ça revient.<br><button class="btn second mini" style="margin-top:12px" onclick="this.disabled=true;this.textContent='Chargement…';chargerSeance(jourChoisi)">Réessayer</button></div>`; }
 }
 
 const tousTravailDe = S => S.exercices.map((e, i) => ({ e, i })).filter(x => String(x.e.set).trim());
@@ -924,18 +994,72 @@ function bip() {
     [0, 0.25].forEach(t => { const o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = 880; g.gain.setValueAtTime(0.0001, audio.currentTime + t); g.gain.exponentialRampToValueAtTime(0.4, audio.currentTime + t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + t + 0.18); o.connect(g).connect(audio.destination); o.start(audio.currentTime + t); o.stop(audio.currentTime + t + 0.2); });
   } catch (e) { }
 }
+function infosReposIle(dureeSec) {
+  const S = SEANCE, seance = nomCourt(S?.nom) || 'Séance';
+  if (EXO?.membres?.length) {
+    const M = EXO.membres, tours = Math.max(1, ...M.map(m => m.series.length));
+    const faits = Math.min(...M.map(m => m.series.filter(x => x.ok).length));
+    return {
+      seance,
+      exercice: M.map(m => nomSans(m.e.nom)).join(' + '),
+      serie: Math.min(tours, faits + 1),
+      series: tours,
+      cible: M[0]?.o?.court || '',
+      duree: dureeSec,
+      finMs: finRepos
+    };
+  }
+  const e = (S && EXO != null) ? S.exercices?.[EXO.i] : null;
+  const liste = EXO?.series || [];
+  const faites = liste.filter(x => x.ok).length, total = Math.max(1, liste.length || (nombre(e?.set) || 3));
+  const proch = Math.min(total, faites + 1);
+  const o = e ? objectif(e, S?.nom) : null;
+  const pd = liste[proch - 1]?.poids || e?.poids || '';
+  const cible = o?.court ? (o.action === 'monter' ? 'Monte à ' + o.court : 'Objectif ' + o.court) : (pd ? pd + (/^\d/.test(String(pd).trim()) ? ' kg' : '') : '');
+  return {
+    seance,
+    exercice: e ? nomSans(e.nom) : seance,
+    serie: proch,
+    series: total,
+    cible,
+    duree: dureeSec,
+    finMs: finRepos
+  };
+}
+function envoyerIle(msg) {
+  try { window.webkit?.messageHandlers?.naabRepos?.postMessage(msg); } catch (e) { }
+}
 function lancerRepos() {
   try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) { }
-  finRepos = Date.now() + (EXO?.repos || 120) * 1000; clearInterval(minuteur); minuteur = setInterval(majRepos, 250); majRepos();
+  const d = EXO?.repos || 120;
+  finRepos = Date.now() + d * 1000;
+  clearInterval(minuteur); minuteur = setInterval(majRepos, 250); majRepos();
+  envoyerIle(Object.assign({ cmd: 'start' }, infosReposIle(d)));
 }
 function ajusterRepos(d) {
   if (!EXO) return;
-  if (finRepos > Date.now()) { finRepos = Math.max(Date.now() + 5000, finRepos + d * 1000); majRepos(); return; }
+  if (finRepos > Date.now()) {
+    finRepos = Math.max(Date.now() + 5000, finRepos + d * 1000);
+    majRepos();
+    envoyerIle({ cmd: 'adjust', delta: d, finMs: finRepos });
+    return;
+  }
   EXO.repos = Math.min(600, Math.max(30, (EXO.repos || 120) + d)); garder(EXO.cleRepos, EXO.repos); majRepos();
   toast('Repos réglé à ' + Math.floor(EXO.repos / 60) + ':' + String(EXO.repos % 60).padStart(2, '0'));
 }
 $$('#f-ajuste .aj-btn').forEach(b => b.onclick = () => ajusterRepos(+b.dataset.d));
-function arreterRepos() { finRepos = 0; clearInterval(minuteur); majRepos(); }
+function arreterRepos(depuisIle) {
+  finRepos = 0; clearInterval(minuteur); majRepos();
+  if (!depuisIle) envoyerIle({ cmd: 'stop' });
+}
+window.naabDepuisIle = function (etat) {
+  if (!etat || !etat.actif || !etat.finMs || etat.finMs <= Date.now()) {
+    if (finRepos) arreterRepos(true);
+    return;
+  }
+  finRepos = etat.finMs;
+  clearInterval(minuteur); minuteur = setInterval(majRepos, 250); majRepos();
+};
 function majRepos() {
   const b = $('#f-repos'), v = $('#f-repos-v'), reste = Math.ceil((finRepos - Date.now()) / 1000);
   if (finRepos && reste <= 0) { arreterRepos(); vibrer([200, 100, 200]); bip(); toast('Repos fini : série suivante'); return; }
@@ -1017,7 +1141,15 @@ let fluxBilan = null, minuteurCam = null, cameraAvant = true, poseDetecteurProm 
 $$('#pp-periode button').forEach(b => b.onclick = () => { periode = +b.dataset.j; $$('#pp-periode button').forEach(x => x.classList.toggle('actif', x === b)); dessinerPoids(); });
 
 function dessinerProgres() {
-  if (!R) { $('#p-force').innerHTML = '<div class="squelette" style="height:112px"></div><div class="squelette" style="height:112px"></div>'; return; }
+  const etat = $('#p-etat'), ecr = $('#e-progres');
+  if (!R) {
+    const err = ETAT.resume !== 'attente' && ETAT.resume !== 'ok';
+    ecr.classList.add('sans-donnees');
+    etat.innerHTML = err ? boiteErreur(ETAT.resume + '. Tes progrès s\'afficheront dès que ça répond.')
+      : '<div class="squelette" style="height:150px"></div><div class="squelette" style="height:112px;margin-top:12px"></div><p class="petit" style="text-align:center;margin-top:10px">Première lecture de tes progrès (quelques secondes)…</p>';
+    return;
+  }
+  ecr.classList.remove('sans-donnees'); etat.innerHTML = '';
   const p = R.poids || []; if (p.length) $('#progres-sous').textContent = 'Depuis ' + MOIS[deIso(p[0][0]).getMonth()] + ' ' + deIso(p[0][0]).getFullYear();
   dessinerPoids(); dessinerBlocages(); dessinerForce(); dessinerBilanPhysique(); dessinerTours(); dessinerPhotos(); dessinerRegulProgres();
 }
@@ -1996,6 +2128,37 @@ function dessinerRegulProgres() {
 // NUTRITION, TON ASSIETTE (MYFITNESSPAL + CIQUAL) & OBJECTIFS
 // =====================================================================================
 let modeMacros = '7j', nutriJoursTout = false;
+// OpenFoodFacts interrogé directement depuis le téléphone (base ouverte, autorisée depuis un navigateur).
+// Le script Google n'a pas le droit d'appeler Internet : avant la 2.7, le scan de code-barres ne trouvait jamais rien.
+async function chercherOFF(q) {
+  if (DEMO) return [];
+  const ean = /^\d{8,14}$/.test(q), champs = 'code,product_name,product_name_fr,brands,nova_group,nutriments';
+  const ctrl = new AbortController(), m = setTimeout(() => ctrl.abort(), 8000);
+  const produit = code => fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${champs}`, { signal: ctrl.signal }).then(r => r.json()).then(d => d.product || null, () => null);
+  try {
+    let produits;
+    if (ean) produits = [await produit(q)];
+    else {
+      // Moteur de recherche d'OpenFoodFacts (les codes), puis la fiche nutrition de chaque produit.
+      const r = await (await fetch(`https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&page_size=4&langs=fr&fields=code`, { signal: ctrl.signal })).json();
+      produits = await Promise.all((r.hits || []).slice(0, 4).map(h => produit(h.code)));
+    }
+    const n = v => { const x = nombre(v); return x == null ? null : x; }, mg = (v, f = 1000) => n(v) == null ? null : Math.round(n(v) * f * 100) / 100;
+    return produits.filter(p => p && (p.product_name_fr || p.product_name)).map(p => {
+      const nu = p.nutriments || {}; let na = n(nu.sodium_100g); if (na == null && n(nu.salt_100g) != null) na = n(nu.salt_100g) * 0.4;
+      return {
+        nom: (p.product_name_fr || p.product_name) + (p.brands ? ' · ' + String(p.brands).split(',')[0] : ''),
+        ean: p.code || null, nova: /^[1-4]$/.test(String(p.nova_group || '')) ? Number(p.nova_group) : null,
+        par_100g: {
+          kcal: n(nu['energy-kcal_100g']) || 0, p: n(nu.proteins_100g) || 0, g: n(nu.carbohydrates_100g) || 0, l: n(nu.fat_100g) || 0,
+          fibres: n(nu.fiber_100g), sodium_mg: na != null ? Math.round(na * 1000) : null,
+          potassium_mg: mg(nu.potassium_100g) != null ? Math.round(mg(nu.potassium_100g)) : null, magnesium_mg: mg(nu.magnesium_100g) != null ? Math.round(mg(nu.magnesium_100g)) : null,
+          calcium_mg: mg(nu.calcium_100g) != null ? Math.round(mg(nu.calcium_100g)) : null, fer_mg: mg(nu.iron_100g), zinc_mg: mg(nu.zinc_100g)
+        }
+      };
+    });
+  } finally { clearTimeout(m); }
+}
 let assOnglet = 'mfp', assDate = AUJ, fluxAliment = null, scanAlimentActif = false, alimentChoisi = null;
 function arreterScanAliment() {
   scanAlimentActif = false;
@@ -2251,9 +2414,11 @@ function dessinerFeuilleAssietteMfp() {
       if (!q) return;
       const box = $('#ass-resultats'); box.innerHTML = '<p class="petit">Recherche CIQUAL &amp; OpenFoodFacts…</p>';
       try {
-        const rep = await appel('rechercher_aliment', { q });
-        const liste = rep.resultats || [];
-        if (!liste.length) { box.innerHTML = '<p class="petit">Aucun aliment trouvé pour cette recherche.</p>'; return; }
+        const ean = /^\d{8,14}$/.test(q);
+        const [rc, ro] = await Promise.allSettled([ean ? Promise.resolve({ resultats: [] }) : appel('rechercher_aliment', { q }), chercherOFF(q)]);
+        if (rc.status === 'rejected' && ro.status === 'rejected') throw rc.reason;
+        const liste = [...(rc.value?.resultats || []), ...(ro.value || [])].slice(0, 10);
+        if (!liste.length) { box.innerHTML = `<p class="petit">${ean ? 'Code-barres inconnu d\'OpenFoodFacts.' : 'Aucun aliment trouvé pour cette recherche.'}${ro.status === 'rejected' ? ' (OpenFoodFacts ne répond pas.)' : ''}</p>`; return; }
         box.innerHTML = liste.map((it, idx) => `<button type="button" class="ass-res-item" data-idx="${idx}">
           <div><b>${esc(it.nom)}</b><br><small>${Math.round(it.par_100g?.kcal || 0)} kcal · P ${fr(it.par_100g?.p || 0, 1)}g · G ${fr(it.par_100g?.g || 0, 1)}g · L ${fr(it.par_100g?.l || 0, 1)}g / 100g</small></div>
           <span class="chev" aria-hidden="true">+</span>
@@ -2431,7 +2596,9 @@ function dessinerNutrition() {
     $('#n-duo').innerHTML = `<div><span>Dépense estimée</span><b>${e?.depense ? ent(e.depense) : '–'}<small> kcal/j</small></b><span class="duo-bas">${esc(txtDepBas)}</span></div>
       <div><span>Rythme poids</span><b>${kgMois != null ? signe(kgMois, 1) : '–'}<small> kg/mois</small></b><span class="duo-bas">visé ${signe(0.005 * pk, 2)}</span></div>`;
   } else {
-    $('#n-decision').innerHTML = `<div class="etiquette">Décision de la semaine</div><div class="quoi">Synchronisation…</div>`;
+    const err = !R && ETAT.resume !== 'attente' && ETAT.resume !== 'ok';
+    $('#n-decision').innerHTML = err ? `<div class="etiquette">Décision de la semaine</div>${boiteErreur(ETAT.resume + '.')}`
+      : `<div class="etiquette">Décision de la semaine</div><div class="quoi">${R ? 'Pas encore assez de pesées' : 'Lecture de tes fichiers…'}</div>`;
     $('#n-duo').innerHTML = '';
   }
 
