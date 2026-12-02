@@ -619,11 +619,9 @@ h3{font-size:16.5px;font-weight:750;letter-spacing:-.25px}
 .aide-plus{margin-top:12px;font-size:12.5px;line-height:1.45;color:var(--encre-2)}.aide-plus b{color:var(--encre)}
 /* Démonstration animée de l'exercice : personnage détouré, posé directement sur le fond de la feuille */
 .demo-exo{margin:-4px auto 8px;width:100%;height:230px;display:flex;justify-content:center;pointer-events:none}
-.demo-exo video{height:100%;width:auto;max-width:100%;display:block;object-fit:contain;filter:drop-shadow(0 10px 14px rgba(0,0,0,.14))}
+.demo-exo img{height:100%;width:auto;max-width:100%;display:block;object-fit:contain}
 .demos-sup{display:flex;gap:4px;justify-content:center;margin-bottom:8px}
 .demo-exo.petit{height:170px;width:auto;flex:1 1 0;margin:0}
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .demo-exo video{filter:none}}
-:root[data-theme="dark"] .demo-exo video{filter:none}
 
 /* 2.7 : Progrès sans données (première ouverture, script en panne) : seulement l'en-tête et le message */
 #e-progres.sans-donnees > :not(.entete):not(#p-etat){display:none}

@@ -840,9 +840,9 @@ function demoDe(nom) {
 function htmlDemo(nom, petit) {
   const f = demoDe(nom); if (!f) return '';
   const calme = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  // Détourée (fond transparent) : HEVC + alpha pour Safari/iPhone d'abord, WebM VP9 + alpha pour Chrome.
-  return `<div class="demo-exo${petit ? ' petit' : ''}"><video poster="img/demos/${f}.webp" muted loop playsinline ${calme ? '' : 'autoplay'} preload="auto" aria-label="Démonstration : ${esc(nomSans(nom))}">
-    <source src="img/demos/${f}.mov" type='video/mp4; codecs="hvc1"'><source src="img/demos/${f}.webm" type="video/webm"></video></div>`;
+  // Image WebP animée, générée SANS fond, transparence sans perte. Pas de vidéo : les vidéos à transparence
+  // (HEVC/VP9) laissaient ressortir sur iPhone la couleur cachée du fond (gris, rouge, violet…).
+  return `<div class="demo-exo${petit ? ' petit' : ''}"><img src="img/demos/${f}${calme ? '' : '-boucle'}.webp" alt="Démonstration : ${esc(nomSans(nom))}" decoding="async"></div>`;
 }
 function videoDemandee(S, e) {
   if (!e.video) return '';
