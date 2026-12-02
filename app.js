@@ -545,7 +545,8 @@ function dessinerSeance() {
   if (S.a_venir) {
     $('#fil').innerHTML = '';
     $('#seance-resume').textContent = Ttous.length + ' exercices copiés · en attente de Lucas';
-    $('#seance-action').innerHTML = '<div class="bandeau-copie"><b>Copie provisoire (texte barré dans la V2.7)</b><span>Lucas a collé la semaine précédente en la barrant avant d\'ajuster tes charges. Tu peux consulter chaque exercice en aperçu.</span></div>';
+    $('#seance-action').innerHTML = '<div class="bandeau-copie"><b>Copie provisoire (texte barré dans la V2.7)</b><span>Lucas a collé la semaine précédente en la barrant avant d\'ajuster tes charges. Tu peux la faire quand même : le barré s\'enlève dans la V2.7 et Lucas verra tes séries.</span></div><button class="btn principal" style="margin-top:12px" id="b-quand-meme">Faire cette séance maintenant</button>';
+    $('#b-quand-meme').onclick = () => faireQuandMeme(null);
   } else {
     $('#fil').innerHTML = T.map(x => `<i class="${fait(x.e.rep) ? 'fait' : ''}"></i>`).join('');
     $('#seance-resume').textContent = nf === T.length ? 'Séance complète · ' + T.length + ' exercices notés' : nf + ' sur ' + T.length + ' exercices notés';
@@ -577,8 +578,11 @@ function dessinerSeance() {
     }
     const ok = fait(e.rep), o = objectif(e, S.nom);
     const objCls = !ok && o ? (o.action === 'monter' ? 'monter' : o.action === 'signaler' ? 'signaler' : '') : '';
+    // Exercice commencé mais pas fini (ex. « 16,? ») : on montre les séries déjà notées, pour ne pas croire que rien n'a été pris.
+    const parts = String(e.rep || '').split(/[,\/]/).filter(x => x.trim()), nOk = parts.filter(x => /\d/.test(x) && !x.includes('?')).length;
     const objHtml = ok
       ? `<div class="obj"><b>${esc(e.rep)}</b>reps</div>`
+      : nOk ? `<div class="obj">en cours<b>${nOk}/${parts.length} séries</b></div>`
       : o ? `<div class="obj ${objCls}">${o.action === 'monter' ? 'monte à' : o.action === 'signaler' ? 'bloqué' : 'bats ça'}<b>${esc(o.court)}</b></div>` : '';
     return `${supLib}<button class="ligne-exo ${ok ? 'fini' : ''}${supCls}" data-i="${i}">
       <div class="rond">${ok ? '✓' : num}</div>
@@ -695,7 +699,7 @@ function ouvrirExo(i, deverrouille = false) {
     <div class="series-tete" id="f-series-tete">${teteSeries(false)}</div>
     <div id="f-series"></div>
     ${lectureSeule
-      ? `<button type="button" class="btn second mini" id="f-deverrouiller" style="width:100%;margin-top:12px">Déverrouiller pour noter quand même</button>`
+      ? `<button type="button" class="btn second mini" id="f-deverrouiller" style="width:100%;margin-top:12px">Faire la séance quand même</button>`
       : `<button class="btn second mini ajout-serie" id="f-ajout">+ Ajouter une série</button>
         <div class="champs-exo">
           <div>
@@ -713,7 +717,7 @@ function ouvrirExo(i, deverrouille = false) {
   brancherCopier($('#f-defile'));
   dessinerSeriesExo(cibleReps, o);
   if (lectureSeule) {
-    $('#f-deverrouiller').onclick = () => ouvrirExo(i, true);
+    $('#f-deverrouiller').onclick = () => faireQuandMeme(i);
   } else {
     $('#f-aide-btn').onclick = () => {
       const el = $('#f-aide-effort'), b = $('#f-aide-btn'), ouv = el.classList.toggle('cache') === false;
@@ -732,6 +736,34 @@ function ouvrirExo(i, deverrouille = false) {
   }
   $('#f-defile').scrollTop = 0;
   ouvrirFeuille();
+}
+
+// ---------- Faire quand même une séance barrée ----------
+// Nabih fait la séance avant que Lucas l'ait reprogrammée : on enlève le barré de TOUTE la séance dans la V2.7
+// (script : action « debarrer »). Les reps seulement copiées par Lucas repassent à « ? », celles déjà notées sont gardées.
+// Ensuite la séance se comporte comme une séance normale (coches, objectifs, bilan de fin).
+async function faireQuandMeme(i) {
+  const S = SEANCE; if (!S) return;
+  const b = $('#f-deverrouiller') || $('#b-quand-meme'); if (b) { b.disabled = true; b.textContent = 'Déverrouillage de la séance…'; }
+  let neuf = null;
+  try { const r = await appel('debarrer', { date: S.date }); if (r && r.seance && r.seance.trouve) neuf = r.seance; } catch (e) { }
+  if (SEANCE !== S) return;
+  if (neuf) {
+    Object.assign(S, neuf);
+  } else {
+    // Hors ligne : déverrouillé dans le téléphone ; la 1re série envoyée débarrera aussi la V2.7 (le script le fait tout seul).
+    S.a_venir = false;
+    S.exercices.forEach(e => {
+      if (!e.barre) return; e.barre = false;
+      if (!e.boxe && String(e.set).trim() && !lire('noteBarre_' + S.date + '_' + e.ligne)) e.rep = Array(Math.max(1, Math.min(10, parseInt(e.set, 10) || 1))).fill('?').join(',');
+    });
+  }
+  garder('seance_' + S.date, S);
+  const j = A?.semaine?.find(x => x.date === S.date);
+  if (j && j.etat === 'barre') { j.etat = S.date === AUJ ? 'aujourdhui' : S.date < AUJ ? 'manque' : 'avenir'; j.a_venir = false; }
+  if (ecranActuel === 'seance') dessinerSeance();
+  if (i != null) ouvrirExo(i); else if (feuilleOuverte) fermerFeuille();
+  else { const premier = travailDe(S).find(x => !fait(x.e.rep)); if (premier) ouvrirExo(premier.i); }
 }
 
 // ---------- v2.6 : reps en plus après l'échec (« 10+4 »), supersets, vidéo demandée ----------
@@ -1003,6 +1035,7 @@ async function envoyerExo(i, ex, seriesSrc, rpe, rem, silencieux) {
   const envoi = { date: S.date, ligne: e.ligne, nom: e.nom, rep, poids, remarque: rem };
   if (rpe) envoi.rpe = rpe;
   if (rep === e.rep && poids === e.poids && rem === (e.remarque || '') && (!rpe || rpe === e.rpe)) { ex.modifie = false; return; }
+  if (e.barre || S.a_venir) garder('noteBarre_' + S.date + '_' + e.ligne, 1);
   Object.assign(e, { rep, poids, remarque: rem }); if (rpe) e.rpe = rpe; if (series.some(x => x.rep !== '?')) e.barre = false;
   garder('seance_' + S.date, S); ex.modifie = false;
   const ici = () => EXO && (EXO.i === i || (EXO.sup && EXO.sup.includes(i)));

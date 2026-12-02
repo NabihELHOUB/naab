@@ -457,6 +457,12 @@ const DEMO_API = (function () {
         } else if (e) Object.assign(e, { rep: d.rep, poids: d.poids, remarque: d.remarque || '' }, d.rpe ? { rpe: d.rpe } : {});
         return { ok: true, changes: [], exercice: e ? JSON.parse(JSON.stringify(e)) : null };
       }
+      case 'debarrer': {
+        const s = memoire[d.date]; if (!s) return { ok: true, debarre: 0, seance: null };
+        s.exercices.forEach(e => { if (e.barre) { e.barre = false; if (String(e.set).trim()) e.rep = Array(+e.set || 1).fill('?').join(','); } });
+        s.a_venir = false; s.total = s.exercices.filter(e => String(e.set).trim()).length;
+        return { ok: true, debarre: 1, seance: JSON.parse(JSON.stringify(s)) };
+      }
       case 'ecrire_bas': {
         if (!memoire[d.date]) memoire[d.date] = seance(d.date, 'Repos', 'repos');
         const b = memoire[d.date].bas;
