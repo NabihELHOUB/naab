@@ -622,8 +622,8 @@ h3{font-size:16.5px;font-weight:750;letter-spacing:-.25px}
 .demo-exo video{height:100%;width:auto;max-width:100%;display:block;object-fit:contain;filter:drop-shadow(0 10px 14px rgba(0,0,0,.14))}
 .demos-sup{display:flex;gap:4px;justify-content:center;margin-bottom:8px}
 .demo-exo.petit{height:170px;width:auto;flex:1 1 0;margin:0}
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .demo-exo video{filter:drop-shadow(0 0 1px rgba(255,255,255,.45)) drop-shadow(0 0 16px rgba(255,255,255,.10))}}
-:root[data-theme="dark"] .demo-exo video{filter:drop-shadow(0 0 1px rgba(255,255,255,.45)) drop-shadow(0 0 16px rgba(255,255,255,.10))}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .demo-exo video{filter:none}}
+:root[data-theme="dark"] .demo-exo video{filter:none}
 
 /* 2.7 : Progrès sans données (première ouverture, script en panne) : seulement l'en-tête et le message */
 #e-progres.sans-donnees > :not(.entete):not(#p-etat){display:none}
