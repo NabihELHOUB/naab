@@ -802,9 +802,35 @@ const lienPlus = plus => (plus ? `<p class="aide-plus"><b>Propres</b> : reps ave
 
 // v2.6 : démonstration animée en boucle (le personnage de Naab fait l'exercice). Fichiers dans img/demos/.
 const DEMOS = [
+  [/front\s*squat/i, 'front-squat'],
   [/\bsquat\b/i, 'squat', /front|hack|split|bulgar|goblet|sissy|pistol|presse|leg press|smith/i],
   [/bayesian/i, 'bayesian-curl'],
-  [/french\s*press/i, 'french-press']
+  [/soko/i, 'soko-curl'],
+  [/french\s*press/i, 'french-press'],
+  [/tempo\s*bench|^bench\b/i, 'tempo-bench'],
+  [/row(ing)?\s*machine/i, 'row-machine'],
+  [/rowing\s*uni|row(ing)?.*c[âa]ble/i, 'rowing-uni-cable'],
+  [/[ée]l[ée]vation.*lat/i, 'elevation-laterale'],
+  [/roulette|ab\s*wheel/i, 'roulette-abdo'],
+  [/double\s*d[ée]ficit/i, 'double-deficit-rdl'],
+  [/\brdl\b|soulev[ée] de terre roumain/i, 'rdl', /d[ée]ficit/i],
+  [/traction.*neutre/i, 'traction-neutre'],
+  [/traction.*pronation/i, 'traction-pronation'],
+  [/barrel/i, 'barrel-press'],
+  [/reverse\s*nordic/i, 'reverse-nordic'],
+  [/wri?si?t\s*curl/i, 'wrist-curl'],
+  [/wri?si?t\s*ext/i, 'wrist-extension'],
+  [/neck\s*curl/i, 'neck-curl'],
+  [/neck\s*ext/i, 'neck-extension'],
+  [/neck\s*rot/i, 'neck-rotation'],
+  [/pull\s*apart/i, 'pull-apart'],
+  [/\bad\s*press/i, 'ad-press'],
+  [/chest\s*press/i, 'chest-press'],
+  [/leg\s*curl/i, 'leg-curl-allonge'],
+  [/adducteur/i, 'adducteurs'],
+  [/mollet|calf/i, 'mollet-leg-press'],
+  [/tirage\s*vertical|lat\s*pull/i, 'tirage-vertical'],
+  [/b[ûu]cheron/i, 'bucheron']
 ];
 function demoDe(nom) {
   const n = nomSans(nom);

@@ -1,7 +1,7 @@
 // Garde l'appli elle-même sur le téléphone (elle s'ouvre même sans réseau), sans jamais effacer le cache des photos.
 // 2.7 : copie locale d'abord (ouverture instantanée), mise à jour en arrière-plan. Une nouvelle publication change V :
 // le nouveau service worker s'installe, prend la main, et l'appli se recharge d'elle-même (app.js, « controllerchange »).
-const V = 'naab-20261202073848';
+const V = 'naab-20261202075406';
 const GARDER = new Set([V, 'naab-photos-v1']);
 const FICHIERS = ['./', 'index.html', 'styles.css', 'app.js', 'demo.js', 'manifest.webmanifest', 'img/perso-buste.jpg', 'img/perso-detoure.png', 'img/avatar.jpg', 'img/icone-180.png', 'img/icone-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(FICHIERS.map(f => new Request(f, { cache: 'reload' }))))); self.skipWaiting(); });
