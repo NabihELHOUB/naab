@@ -626,3 +626,44 @@ h3{font-size:16.5px;font-weight:750;letter-spacing:-.25px}
 
 /* 2.7 : Progrès sans données (première ouverture, script en panne) : seulement l'en-tête et le message */
 #e-progres.sans-donnees > :not(.entete):not(#p-etat){display:none}
+
+/* ---- Séries faites (retour Nabih 03/12) : grisées, coche verte qui se remplit, appui long = Modifier ---- */
+.serie{position:relative}
+.serie.faite input{background:var(--carte-2);color:var(--encre-3);border-color:transparent;pointer-events:none;transition:color .3s,background .3s}
+.serie.faite .num{color:var(--vert)}
+.serie.faite{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;transition:transform .15s}
+.serie.faite.appui{transform:scale(.97)}
+.valide-ok{height:52px;display:grid;place-items:center}
+.valide-ok svg{width:34px;height:34px;border-radius:50%;background:var(--vert);padding:7px;fill:none;stroke:#fff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.serie.vient .valide-ok svg{animation:coche-pop .5s cubic-bezier(.2,1.4,.4,1) both}
+.serie.vient .valide-ok svg path{stroke-dasharray:24;stroke-dashoffset:24;animation:coche-trait .35s .18s ease-out forwards}
+.serie.vient::after{content:"";position:absolute;inset:-2px;border-radius:var(--r-champ);background:var(--vert);opacity:0;pointer-events:none;animation:serie-flash .7s ease-out}
+.serie.vient input{animation:serie-grise .5s ease-out}
+@keyframes coche-pop{0%{transform:scale(.2);opacity:0}60%{transform:scale(1.18);opacity:1}100%{transform:scale(1)}}
+@keyframes coche-trait{to{stroke-dashoffset:0}}
+@keyframes serie-flash{0%{opacity:.22}100%{opacity:0}}
+@keyframes serie-grise{0%{background:color-mix(in srgb,var(--vert) 25%,var(--carte));color:var(--encre)}100%{}}
+.serie.edition input{border-color:var(--accent-trait,var(--encre))}
+.serie.edition .valider{background:var(--vert);color:#fff;box-shadow:none}
+.modif-pastille{position:absolute;right:0;top:-38px;z-index:5;background:var(--encre);color:var(--fond);font-weight:700;font-size:14px;padding:8px 14px;border-radius:999px;box-shadow:0 6px 18px #0004;animation:entre .18s ease-out}
+.aide-modif{font-size:12px;color:var(--encre-3);text-align:center;margin:8px 0 0}
+/* Ces petites animations restent même avec « Réduire les animations » (courtes, sans mouvement de page). */
+@media (prefers-reduced-motion: reduce){
+  .serie.vient .valide-ok svg{animation:coche-pop .5s both!important}
+  .serie.vient .valide-ok svg path{animation:coche-trait .35s .18s forwards!important}
+  .serie.vient::after{animation:serie-flash .7s!important}
+}
+/* Transition entre exercices */
+#f-defile.part{animation:exo-part .17s ease-in forwards}
+#f-defile.arrive{animation:exo-arrive .38s cubic-bezier(.2,.8,.2,1) both}
+@keyframes exo-part{to{opacity:0;transform:translateX(-28px)}}
+@keyframes exo-arrive{from{opacity:0;transform:translateX(36px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){#f-defile.part{animation:exo-part .17s forwards!important}#f-defile.arrive{animation:exo-arrive .3s both!important}}
+/* Mode vacances */
+.vac-lien{display:grid;gap:2px;width:100%;margin:28px 0 8px;padding:14px;border-radius:18px;border:1.5px dashed var(--trait);background:transparent;text-align:center;color:var(--encre-2)}
+.vac-lien b{font-size:14px;color:var(--encre)}
+.vac-lien span{font-size:12px}
+.bandeau-vac{margin-top:10px;padding:12px 14px;border-radius:18px;background:var(--carte);border:1.5px solid var(--bleu,#4A7BD8);display:grid;gap:3px}
+.bandeau-vac b{font-size:13.5px;font-weight:750}
+.bandeau-vac span{font-size:12.5px;line-height:1.4;color:var(--encre-2)}
+.serie.faite input{opacity:.8}
