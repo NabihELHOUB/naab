@@ -517,6 +517,9 @@ function planSeries(e, o, avant, n) {
   const ok = avant.map(a => a && fait(a.rep) ? a : null), kgs = ok.filter(Boolean).map(a => nombre(a.poids) || 0), kgMax = Math.max(0, ...kgs);
   const plage = String(e.objectif || '').match(/(\d+)\s*[-–à]\s*(\d+)/), haut = plage ? +plage[2] : (o?.plafond || null), bas = plage ? +plage[1] : null;
   const inc = PAS_BARRE.test(e.nom) ? 1 : 2.5, out = [];
+  // Retour Nabih 08/12 (RDL 152 kg × 10 → « 11 reps à 155 kg ») : si Lucas a déjà monté la charge de CETTE série
+  // cette semaine, on ne demande pas +1 rep en plus : on vise les mêmes reps qu'avant, au nouveau poids.
+  const cette = lireSeries(e.rep, e.poids, e.set);
   for (let k = 0; k < n; k++) {
     const a = ok[k];
     if (!a) { out.push({ reps: o?.reps || '', poids: o?.action === 'monter' && o.poids ? fr(o.poids, 2) : '', monte: o?.action === 'monter' && !!o.poids }); continue; }
@@ -525,7 +528,11 @@ function planSeries(e, o, avant, n) {
     if ((monteCoach || monteSeule) && kg > 0) {
       const p = monteCoach && o.poids ? o.poids : Math.round((kg + inc) * 100) / 100;
       out.push({ reps: bas || o?.reps || r, poids: fr(p, 2), monte: true });
-    } else out.push({ reps: haut ? Math.min(r + 1, haut) : r + 1, poids: a.poids, monte: false });
+    } else {
+      const kgCette = nombre(cette[k]?.poids) || 0;
+      if (kg > 0 && kgCette > kg) out.push({ reps: r, poids: cette[k].poids, monte: false, plusLourd: true });
+      else out.push({ reps: haut ? Math.min(r + 1, haut) : r + 1, poids: a.poids, monte: false });
+    }
   }
   return out;
 }
@@ -1042,8 +1049,8 @@ function brancherSerie(l, x, k, c) {
   inR.addEventListener('input', () => { x.rep = compo(); c.marquer(); });
   inP?.addEventListener('input', () => { if (inR.value.trim()) x.rep = compo(); c.marquer(); });
   inK.addEventListener('input', ev => {
+    // Retour Nabih 08/12 : changer le poids d'une série ne touche plus les autres séries (avant : recopié sur les suivantes).
     x.poids = ev.target.value.trim().replace('.', ','); c.marquer();
-    if (!c.pasPropager) c.liste.forEach((y, m) => { if (m > k && !y.ok) { y.poids = x.poids; const inp = c.kgInputs()[m]; if (inp) inp.value = x.poids; } });
   });
   if (x.ok && !x.edit) { appuiLong(l, () => menuModifier(l, x, k, c)); return; }
   l.querySelector('.valider').onclick = () => {
