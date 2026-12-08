@@ -3503,6 +3503,8 @@ function ouvrirRetour() {
         <div class="retour-tete"><b>Un retour pour Claude</b><button type="button" class="btn mini second" id="retour-fermer">Fermer</button></div>
         <p class="petit" id="retour-ctx"></p>
         <textarea id="retour-texte" rows="5" placeholder="Ce qui te gêne, ce que tu voudrais… (touche le micro du clavier pour dicter)"></textarea>
+        <div class="retour-captures" id="retour-captures"></div>
+        <label class="btn second mini retour-joindre">📷 Joindre une capture ou une photo<input type="file" accept="image/*" multiple hidden id="retour-fichiers"></label>
         <button type="button" class="btn principal" id="retour-envoyer">Envoyer à Claude</button>
         <p class="petit retour-aide">Claude le lit à son prochain lancement, corrige et met l'appli à jour.</p>
       </div></div>`);
@@ -3512,24 +3514,47 @@ function ouvrirRetour() {
     $('#retour-texte').value = lire('retour_brouillon') || '';
     $('#retour-texte').addEventListener('input', ev => garder('retour_brouillon', ev.target.value));
     $('#retour-envoyer').onclick = envoyerRetour;
+    $('#retour-fichiers').onchange = async ev => {
+      for (const f of [...ev.target.files].slice(0, 4 - RETOUR_IMAGES.length)) { try { RETOUR_IMAGES.push(await reduireImage(f)); } catch (e) { toast('Image illisible'); } }
+      ev.target.value = ''; dessinerCapturesRetour();
+    };
   }
   b.dataset.ctx = contexteRetour();
   $('#retour-ctx').textContent = 'Écran : ' + (b.dataset.ctx || '–');
   b.classList.add('ouverte');
   setTimeout(() => $('#retour-texte').focus(), 50);
 }
+// Captures jointes : réduites dans le téléphone (1280 px, JPEG) pour partir vite, 4 au plus.
+let RETOUR_IMAGES = [];
+function reduireImage(f) {
+  return new Promise((ok, ko) => {
+    const u = URL.createObjectURL(f), im = new Image();
+    im.onload = () => {
+      const k = Math.min(1, 1280 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
+      c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+      c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u);
+      ok(c.toDataURL('image/jpeg', 0.72));
+    };
+    im.onerror = () => { URL.revokeObjectURL(u); ko(new Error('image')); };
+    im.src = u;
+  });
+}
+function dessinerCapturesRetour() {
+  $('#retour-captures').innerHTML = RETOUR_IMAGES.map((d, k) => `<span class="retour-vignette"><img src="${d}" alt="Capture ${k + 1}"><button type="button" data-k="${k}" aria-label="Retirer la capture ${k + 1}">×</button></span>`).join('');
+  $$('#retour-captures button').forEach(b => b.onclick = () => { RETOUR_IMAGES.splice(+b.dataset.k, 1); dessinerCapturesRetour(); });
+}
 async function envoyerRetour() {
   const t = $('#retour-texte').value.trim(), bt = $('#retour-envoyer');
-  if (!t) { $('#retour-texte').focus(); toast('Écris ou dicte ton retour'); return; }
+  if (!t && !RETOUR_IMAGES.length) { $('#retour-texte').focus(); toast('Écris, dicte ou joins une capture'); return; }
   bt.disabled = true; bt.textContent = 'Envoi…';
-  const envoi = { texte: t, ecran: $('#retour-boite').dataset.ctx || '', version: (document.querySelector('script[src*="app.js"]')?.src.match(/v=(\w+)/) || [])[1] || '' };
+  const envoi = { texte: t, images: RETOUR_IMAGES.map(d => ({ data: d.split(',')[1] })), ecran: $('#retour-boite').dataset.ctx || '', version: (document.querySelector('script[src*="app.js"]')?.src.match(/v=(\w+)/) || [])[1] || '' };
   try {
     const r = await appel('retour', envoi); if (r.erreur) throw new Error(r.erreur);
-    $('#retour-texte').value = ''; garder('retour_brouillon', '');
+    $('#retour-texte').value = ''; garder('retour_brouillon', ''); RETOUR_IMAGES = []; dessinerCapturesRetour();
     $('#retour-boite').classList.remove('ouverte'); toast('Retour envoyé à Claude ✓'); vibrer(15);
   } catch (err) {
     const f = lire('retours_attente') || []; f.push(envoi); garder('retours_attente', f);
-    $('#retour-texte').value = ''; garder('retour_brouillon', '');
+    $('#retour-texte').value = ''; garder('retour_brouillon', ''); RETOUR_IMAGES = []; dessinerCapturesRetour();
     $('#retour-boite').classList.remove('ouverte'); toast('Pas de réseau : retour gardé, il partira tout seul');
   }
   bt.disabled = false; bt.textContent = 'Envoyer à Claude';

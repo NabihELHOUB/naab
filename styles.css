@@ -677,3 +677,9 @@ h3{font-size:16.5px;font-weight:750;letter-spacing:-.25px}
 .retour-tete b{font-size:18px}
 #retour-texte{width:100%;border-radius:var(--r-champ);border:1.5px solid var(--trait);background:var(--carte);color:var(--encre);padding:12px;font-size:16px;font-family:inherit;resize:vertical}
 .retour-aide{text-align:center}
+.retour-joindre{justify-self:start}
+.retour-captures{display:flex;gap:8px;flex-wrap:wrap}
+.retour-captures:empty{display:none}
+.retour-vignette{position:relative;width:64px;height:64px;border-radius:12px;overflow:hidden;box-shadow:inset 0 0 0 1px var(--trait)}
+.retour-vignette img{width:100%;height:100%;object-fit:cover}
+.retour-vignette button{position:absolute;top:2px;right:2px;width:22px;height:22px;border-radius:50%;background:#000a;color:#fff;font-size:14px;line-height:1}
