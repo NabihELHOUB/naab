@@ -457,6 +457,14 @@ const DEMO_API = (function () {
         } else if (e) Object.assign(e, { rep: d.rep, poids: d.poids, remarque: d.remarque || '' }, d.rpe ? { rpe: d.rpe } : {});
         return { ok: true, changes: [], exercice: e ? JSON.parse(JSON.stringify(e)) : null };
       }
+      case 'programmer': {
+        const src = memoire[d.source]; if (!src) return { erreur: 'la séance choisie est vide' };
+        const s = JSON.parse(JSON.stringify(src)); s.date = d.date; s.a_venir = false;
+        s.exercices.forEach(e => { if (String(e.set).trim()) { e.avant = { rep: e.rep, poids: e.poids, rpe: e.rpe, date: d.source }; e.rep = Array(+e.set || 1).fill('?').join(','); if (d.poids && d.poids[e.ligne] != null) e.poids = d.poids[e.ligne]; e.barre = false; } });
+        s.total = s.exercices.filter(e => String(e.set).trim()).length; s.faites = 0;
+        memoire[d.date] = s; return { ok: true, seance: JSON.parse(JSON.stringify(s)) };
+      }
+      case 'retour': return { ok: true, n: 1 };
       case 'debarrer': {
         const s = memoire[d.date]; if (!s) return { ok: true, debarre: 0, seance: null };
         s.exercices.forEach(e => { if (e.barre) { e.barre = false; if (String(e.set).trim()) e.rep = Array(+e.set || 1).fill('?').join(','); } });

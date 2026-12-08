@@ -608,7 +608,9 @@ function dessinerSeance() {
   if (!S.a_venir && (/rest|repos/i.test(S.nom) || !T.length)) {
     const semVide = A && (A.semaine || []).some(x => x.date === S.date) && A.semaine.every(x => x.etat === 'repos' && !x.total);
     $('#fil').innerHTML = ''; $('#seance-action').innerHTML = ''; $('#seance-resume').textContent = '';
-    $('#liste-exos').innerHTML = semVide ? '<div class="vide-etat"><span class="main-ecrite">Pas encore écrite.</span>Ton coach n\'a pas encore rempli cette semaine dans la V2.7.</div>' : '<div class="vide-etat"><span class="main-ecrite">Jour de repos.</span>Marche, dors, mange ta cible.</div>';
+    $('#liste-exos').innerHTML = (semVide ? '<div class="vide-etat"><span class="main-ecrite">Pas encore écrite.</span>Ton coach n\'a pas encore rempli cette semaine dans la V2.7.</div>' : '<div class="vide-etat"><span class="main-ecrite">Jour de repos.</span>Marche, dors, mange ta cible.</div>')
+      + (S.date >= AUJ ? '<button type="button" class="vac-lien" id="b-programmer"><b>Rien de programmé ? Programme-moi la séance</b><span>Comme Lucas : une séance de la semaine dernière, charges ajustées à ta progression</span></button>' : '');
+    if ($('#b-programmer')) $('#b-programmer').onclick = () => ouvrirProgrammer(S);
     return;
   }
   if (S.a_venir) {
@@ -665,6 +667,69 @@ function dessinerSeance() {
     $('#liste-exos').insertAdjacentHTML('beforeend', '<button type="button" class="vac-lien" id="b-vacances"><b>Mode vacances</b><span>1 série dégressive à l\'échec par exo, en supersets</span></button>');
     $('#b-vacances').onclick = () => { garder('vacances', true); dessinerSeance(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   }
+}
+
+// ---------- « Programme-moi la séance » (08/12) ----------
+// Lucas n'a pas eu le temps d'écrire ce jour : on reprend une séance de la semaine d'avant (comme il le fait lui-même),
+// reps à « ? » et charges ajustées avec les mêmes règles que les objectifs (seuil de montée appris sur son historique).
+// Le script l'écrit dans la V2.7 avec une note pour Lucas sur le nom de la séance.
+function poidsProgresse(e, nomSeance) {
+  if (!String(e.set).trim() || e.boxe || !fait(e.rep)) return null;
+  const e2 = { nom: e.nom, set: e.set, objectif: e.objectif, rep: '?', poids: e.poids, avant: { rep: e.rep, poids: e.poids } };
+  const o = objectifBrut(e2, nomSeance); if (!o || o.action !== 'monter') return null;
+  const av = lireSeries(e.rep, e.poids, e.set), plan = planSeries(e2, o, av, av.length);
+  const parGroupe = []; av.forEach((x, k) => { if (parGroupe[x.g] == null) parGroupe[x.g] = plan[k]?.poids || x.poids; });
+  const t = parGroupe.filter(x => x != null);
+  const txt = t.every(x => x === t[0]) && !String(e.poids).includes('/') ? t[0] : t.join('/');
+  return txt && txt !== e.poids ? txt : null;
+}
+async function ouvrirProgrammer(S) {
+  configurerPiedFeuille('action', { texte: 'Fermer', second: true, action: () => fermerFeuille() });
+  $('#f-etape').textContent = 'Programmer ' + joli(S.date);
+  $('#f-defile').innerHTML = '<h2 class="exo-titre">Quelle séance ?</h2><p class="petit">Je cherche tes séances de la semaine dernière…</p><div class="squelette" style="height:66px;margin-top:12px"></div><div class="squelette" style="height:66px;margin-top:8px"></div>';
+  ouvrirFeuille();
+  const l0 = decaler(lundiDe(S.date), -7), jours = [...Array(7)].map((_, k) => decaler(l0, k));
+  const lues = await Promise.all(jours.map(d => appel('seance', { date: d }).catch(() => null)));
+  if (!feuilleOuverte) return;
+  const cetteSemaine = new Set((A?.semaine || []).filter(x => x.date !== S.date && x.total && !/^rest|repos/i.test(x.nom || '')).map(x => famille(x.nom || '')));
+  const choix = lues.filter(x => x && x.trouve && !/^rest|repos/i.test(x.nom || '') && x.exercices.some(e => String(e.set).trim() && !e.boxe));
+  if (!choix.length) { $('#f-defile').innerHTML = '<h2 class="exo-titre">Rien à reprendre</h2><p class="petit">Je n\'ai trouvé aucune séance la semaine dernière.</p>'; return; }
+  const memeJour = decaler(S.date, -7);
+  choix.sort((a, b) => (cetteSemaine.has(famille(a.nom)) - cetteSemaine.has(famille(b.nom))) || ((b.date === memeJour) - (a.date === memeJour)) || (a.date < b.date ? -1 : 1));
+  $('#f-defile').innerHTML = `<h2 class="exo-titre">Quelle séance ?</h2><p class="petit">Comme Lucas : je reprends une séance de la semaine dernière et j'ajuste les charges.</p>
+    <div class="liste-exos" style="margin-top:12px">${choix.map((x, k) => {
+      const deja = cetteSemaine.has(famille(x.nom));
+      return `<button class="ligne-exo" data-k="${k}"><div class="rond">${k + 1}</div><div style="min-width:0"><div class="nom">${esc(nomCourt(x.nom) || x.nom)}</div>
+        <div class="info">${esc(JOURS[deIso(x.date).getDay()])} ${esc(court(x.date))} · ${x.exercices.filter(e => String(e.set).trim() && !e.boxe).length} exos${deja ? ' · déjà faite cette semaine' : ''}</div></div>
+        <div class="obj">${k === 0 ? 'conseillée' : ''}</div></button>`;
+    }).join('')}</div>`;
+  $$('#f-defile .ligne-exo').forEach(b => b.onclick = () => apercuProgrammer(S, choix[+b.dataset.k]));
+}
+function apercuProgrammer(S, src) {
+  const ex = src.exercices.filter(e => String(e.set).trim() && !e.boxe), poids = {};
+  const kg = v => v && /^\d/.test(String(v).trim()) ? esc(v) + ' kg' : esc(v || '');
+  const lignes = ex.map(e => {
+    const p = poidsProgresse(e, src.nom); if (p) poids[e.ligne] = p;
+    return `<div class="l"><span>${esc(nomSans(e.nom))} <small>· ${esc(e.set)} séries</small></span><span class="d ${p ? 'bon' : ''}">${p ? kg(e.poids) + ' → <b>' + kg(p) + '</b>' : kg(e.poids)}</span></div>`;
+  });
+  $('#f-defile').innerHTML = `<h2 class="exo-titre">${esc(nomCourt(src.nom) || src.nom)}</h2>
+    <p class="petit">Reprise de ${esc(JOURS[deIso(src.date).getDay()])} ${esc(court(src.date))} — en vert : la charge monte (tu as atteint le seuil habituel de Lucas). Le reste : même charge, vise +1 rep par série.</p>
+    <div class="carte" style="margin-top:12px"><div class="liste">${lignes.join('')}</div></div>
+    <p class="petit" style="margin-top:10px">Lucas verra une note « Programmé par Naab » sur la séance et pourra tout changer.</p>
+    <button class="btn principal" id="b-prog-ok" style="margin-top:14px">Écrire cette séance pour ${esc(joli(S.date))}</button>
+    <button class="btn second mini" id="b-prog-autre" style="width:100%;margin-top:8px">Choisir une autre séance</button>`;
+  $('#b-prog-autre').onclick = () => ouvrirProgrammer(S);
+  $('#b-prog-ok').onclick = async ev => {
+    const b = ev.currentTarget; b.disabled = true; b.textContent = 'Écriture dans la V2.7…';
+    try {
+      const r = await appel('programmer', { date: S.date, source: src.date, poids });
+      if (r.erreur) throw new Error(r.erreur);
+      garder('seance_' + S.date, r.seance); garder('seance_ts_' + S.date, Date.now());
+      fermerFeuille(); SEANCE = r.seance; dessinerSeance(); vibrer([20, 40, 20]);
+      toast('Séance écrite dans la V2.7 : bon entraînement');
+      if (A?.semaine) { const j = A.semaine.find(x => x.date === S.date); if (j) { j.nom = r.seance.nom; j.total = r.seance.total; } }
+    } catch (err) { b.disabled = false; b.textContent = 'Réessayer'; toast('Pas pu écrire : ' + err.message); }
+  };
 }
 
 // ---------- Mode vacances (retour Nabih 03/12, validé avec Lucas) ----------
@@ -3418,3 +3483,65 @@ if ('serviceWorker' in navigator && !DEMO_LOCAL()) {
   });
 }
 function DEMO_LOCAL() { return /^(127\.|localhost)/.test(location.hostname) && PARAMS.has('nosw'); }
+
+// ---------- Retours pour Claude (08/12) ----------
+// À la salle, sans PC : Nabih écrit (ou dicte au micro du clavier) une critique de l'appli. Elle part dans la feuille
+// « Naab - retours appli » du Drive (action « retour »). Les IA la lisent au lancement (outils/retours-appli.sh) et corrigent.
+function contexteRetour() {
+  const noms = { accueil: 'Aujourd\'hui', seance: 'Séance', progres: 'Progrès', nutrition: 'Nutrition' };
+  let c = noms[ecranActuel] || ecranActuel || '';
+  if (ecranActuel === 'seance' && SEANCE) c += ' · ' + (nomCourt(SEANCE.nom) || '') + ' ' + court(SEANCE.date);
+  if (feuilleOuverte) c += ' · fiche « ' + ($('#f-etape')?.textContent || '') + ' »';
+  if (EXO && SEANCE?.exercices?.[EXO.i]) c += ' · ' + nomSans(SEANCE.exercices[EXO.i].nom);
+  return c.trim();
+}
+function ouvrirRetour() {
+  let b = $('#retour-boite');
+  if (!b) {
+    document.body.insertAdjacentHTML('beforeend', `<div class="retour-fond" id="retour-boite" role="dialog" aria-modal="true" aria-label="Retour pour Claude">
+      <div class="retour-carte">
+        <div class="retour-tete"><b>Un retour pour Claude</b><button type="button" class="btn mini second" id="retour-fermer">Fermer</button></div>
+        <p class="petit" id="retour-ctx"></p>
+        <textarea id="retour-texte" rows="5" placeholder="Ce qui te gêne, ce que tu voudrais… (touche le micro du clavier pour dicter)"></textarea>
+        <button type="button" class="btn principal" id="retour-envoyer">Envoyer à Claude</button>
+        <p class="petit retour-aide">Claude le lit à son prochain lancement, corrige et met l'appli à jour.</p>
+      </div></div>`);
+    b = $('#retour-boite');
+    $('#retour-fermer').onclick = () => b.classList.remove('ouverte');
+    b.onclick = ev => { if (ev.target === b) b.classList.remove('ouverte'); };
+    $('#retour-texte').value = lire('retour_brouillon') || '';
+    $('#retour-texte').addEventListener('input', ev => garder('retour_brouillon', ev.target.value));
+    $('#retour-envoyer').onclick = envoyerRetour;
+  }
+  b.dataset.ctx = contexteRetour();
+  $('#retour-ctx').textContent = 'Écran : ' + (b.dataset.ctx || '–');
+  b.classList.add('ouverte');
+  setTimeout(() => $('#retour-texte').focus(), 50);
+}
+async function envoyerRetour() {
+  const t = $('#retour-texte').value.trim(), bt = $('#retour-envoyer');
+  if (!t) { $('#retour-texte').focus(); toast('Écris ou dicte ton retour'); return; }
+  bt.disabled = true; bt.textContent = 'Envoi…';
+  const envoi = { texte: t, ecran: $('#retour-boite').dataset.ctx || '', version: (document.querySelector('script[src*="app.js"]')?.src.match(/v=(\w+)/) || [])[1] || '' };
+  try {
+    const r = await appel('retour', envoi); if (r.erreur) throw new Error(r.erreur);
+    $('#retour-texte').value = ''; garder('retour_brouillon', '');
+    $('#retour-boite').classList.remove('ouverte'); toast('Retour envoyé à Claude ✓'); vibrer(15);
+  } catch (err) {
+    const f = lire('retours_attente') || []; f.push(envoi); garder('retours_attente', f);
+    $('#retour-texte').value = ''; garder('retour_brouillon', '');
+    $('#retour-boite').classList.remove('ouverte'); toast('Pas de réseau : retour gardé, il partira tout seul');
+  }
+  bt.disabled = false; bt.textContent = 'Envoyer à Claude';
+}
+async function viderRetoursAttente() {
+  const f = lire('retours_attente') || []; if (!f.length) return;
+  const reste = [];
+  for (const r of f) { try { const x = await appel('retour', r); if (x.erreur) reste.push(r); } catch (e) { reste.push(r); } }
+  garder('retours_attente', reste);
+}
+document.body.insertAdjacentHTML('beforeend', '<button type="button" class="retour-flottant" id="b-retour" aria-label="Faire un retour à Claude sur l\'appli">✎</button>');
+$('#b-retour').onclick = ouvrirRetour;
+$('#feuille .haut').insertAdjacentHTML('beforeend', '<button type="button" class="btn mini second retour-feuille" id="f-retour" aria-label="Faire un retour à Claude">✎ Retour</button>');
+$('#f-retour').onclick = ouvrirRetour;
+setTimeout(viderRetoursAttente, 4000);
