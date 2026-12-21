@@ -1027,11 +1027,19 @@ function groupesComplexes(T) {
 }
 const nomComplexe = n => n === 2 ? 'Superset' : n === 3 ? 'Tri-set' : 'Giant set';
 const separerPlus = r => { const s = String(r ?? ''); if (s === '?' || !s) return ['', '']; const i = s.indexOf('+'); return i < 0 ? [s.trim(), ''] : [s.slice(0, i).trim(), s.slice(i + 1).trim()]; };
-const aPlus = e => { const v = lire('plus_' + cle(e.nom)); return v != null ? !!v : (/\+/.test(String(e.rep || '')) || /\+/.test(String(e.avant?.rep || '')) || /[ée]chec\s*\+/i.test(String(e.rpe || ''))); };
+// Reps partielles série par série (retour Nabih 21/12) : appui long sur N'IMPORTE quelle série → +0 à +5, quel que soit le RPE.
+// Mémorisé par séance (créneau), exercice et numéro de série : pré-rempli aux séances suivantes ; +0 = retiré.
+const clePart = e => 'partiel_' + cle(SEANCE?.nom || '') + '|' + cle(e.nom);
+const lirePart = e => lire(clePart(e)) || {};
+const garderPart = (e, k, n) => { const o = lirePart(e); if (n > 0) o[k] = n; else delete o[k]; garder(clePart(e), o); };
+const aPart = e => Object.values(lirePart(e)).some(n => n > 0);
+const aPlus = e => aPart(e) || aPlusCol(e);
+const aPlusCol = e => { const v = lire('plus_' + cle(e.nom)); return v != null ? !!v : (/\+/.test(String(e.rep || '')) || /\+/.test(String(e.avant?.rep || '')) || /[ée]chec\s*\+/i.test(String(e.rpe || ''))); };
 const teteSeries = (plus, sup) => `<span>${sup ? '' : '#'}</span><span>${plus ? 'Propres' : 'Reps'}</span>${plus ? '<span>+ après</span>' : ''}<span>Kg</span><span>✓</span>`;
 function htmlSerie(x, k, o) {
-  const [c, p] = separerPlus(x.rep);
+  const [c, p0] = separerPlus(x.rep);
   const lib = o.lib || ('série ' + (k + 1));
+  const p = p0 || (!x.ok && o.prePlus ? String(o.prePlus) : '');
   // Série faite (retour Nabih 03/12) : grisée + coche verte animée, plus de bouton ✓ ; appui long = « Modifier ».
   const faite = !o.lect && x.ok && !x.edit, ro = o.lect ? 'disabled' : faite ? 'readonly tabindex="-1"' : '';
   const anim = x.anim ? ' vient' : ''; delete x.anim;
@@ -1052,7 +1060,8 @@ function brancherSerie(l, x, k, c) {
     // Retour Nabih 08/12 : changer le poids d'une série ne touche plus les autres séries (avant : recopié sur les suivantes).
     x.poids = ev.target.value.trim().replace('.', ','); c.marquer();
   });
-  if (x.ok && !x.edit) { appuiLong(l, () => menuModifier(l, x, k, c)); return; }
+  if (!x.edit) appuiLong(l, () => menuModifier(l, x, k, c));
+  if (x.ok && !x.edit) return;
   l.querySelector('.valider').onclick = () => {
     if (x.edit) {
       if (!inR.value.trim()) { inR.focus(); toast('Note le nombre de reps'); return; }
@@ -1088,19 +1097,36 @@ function appuiLong(el, fn) {
 }
 function menuModifier(l, x, k, c) {
   document.querySelectorAll('.modif-pastille').forEach(b => b.remove());
-  const b = document.createElement('button'); b.type = 'button'; b.className = 'modif-pastille';
-  b.textContent = 'Modifier ' + (c.nom ? c.nom + ' ' : 'la série ') + (k + 1);
+  const quoi = (c.nom ? c.nom + ' ' : 'la série ') + (k + 1);
+  const actuel = x.ok ? (+separerPlus(x.rep)[1] || 0) : (c.part ? c.part.lire(k) : 0);
+  const b = document.createElement('div'); b.className = 'modif-pastille' + (c.part ? ' avec-part' : '');
+  b.setAttribute('role', 'dialog'); b.setAttribute('aria-label', 'Options de ' + quoi);
+  b.innerHTML = (x.ok ? `<button type="button" class="mp-modif">Modifier ${esc(quoi)}</button>` : '')
+    + (c.part ? `<div class="mp-part"><span>Reps partielles</span><div class="mp-choix">${[0, 1, 2, 3, 4, 5].map(n => `<button type="button" data-n="${n}" class="${n === actuel ? 'actif' : ''}" aria-pressed="${n === actuel}" aria-label="${n ? '+' + n + ' reps partielles' : 'Pas de reps partielles'}">${n ? '+' + n : 'Aucune'}</button>`).join('')}</div></div>` : '');
+  if (!b.children.length) return;
   l.appendChild(b);
   const fermer = ev => { if (!b.contains(ev.target)) { b.remove(); document.removeEventListener('pointerdown', fermer, true); } };
   setTimeout(() => document.addEventListener('pointerdown', fermer, true), 0);
-  b.onclick = () => {
-    document.removeEventListener('pointerdown', fermer, true);
-    c.liste.forEach(y => { y.edit = false; }); x.edit = true; c.redessiner();
+  const fin = () => { document.removeEventListener('pointerdown', fermer, true); b.remove(); };
+  b.querySelector('.mp-modif')?.addEventListener('click', () => {
+    fin(); c.liste.forEach(y => { y.edit = false; }); x.edit = true; c.redessiner();
     const ln = c.ligne?.(k); const inp = ln?.querySelector('.in-rep'); if (inp) { inp.focus(); inp.select?.(); }
-  };
+  });
+  b.querySelectorAll('.mp-choix button').forEach(bt => bt.addEventListener('click', () => {
+    const n = +bt.dataset.n; fin(); c.part.garder(k, n);
+    if (x.ok) {
+      const propres = separerPlus(x.rep)[0] || x.rep;
+      x.rep = propres + (n ? '+' + n : ''); x.anim = true; c.marquer(); c.redessiner(); c.sauver();
+      toast((c.nom ? c.nom + ' ' : 'Série ') + (k + 1) + (n ? ' : ' + x.rep + ' (dont +' + n + ' partielles)' : ' : reps partielles retirées'));
+    } else {
+      c.redessiner();
+      toast(n ? '+' + n + ' reps partielles sur ' + quoi + ' : gardé pour les prochaines séances' : 'Reps partielles retirées de ' + quoi);
+    }
+    vibrer(12);
+  }));
 }
 function basculerPlus(e, redessiner) {
-  const v = !aPlus(e); garder('plus_' + cle(e.nom), v); redessiner();
+  const v = !aPlus(e); garder('plus_' + cle(e.nom), v); if (!v) garder(clePart(e), {}); redessiner();
   toast(v ? 'Colonne « + après » ajoutée : reps propres, puis reps en plus après l\'échec' : 'Colonne « + après » retirée');
 }
 const lienPlus = plus => (plus ? `<p class="aide-plus"><b>Propres</b> : reps avec une technique propre, elles seules comptent pour tes objectifs. <b>+ après</b> : reps de triche ou partielles faites après l'échec, quand Lucas l'autorise (« Echec + 4 »). Écrit « 10+4 » dans la V2.7.</p>` : '')
@@ -1200,9 +1226,9 @@ function dessinerSeriesExo(cibleReps, o) {
   const avant = srcAvant ? lireSeries(srcAvant.rep, srcAvant.poids, e.set) : [];
   const tete = $('#f-series-tete'); if (tete) { tete.className = 'series-tete' + (plus ? ' avec-plus' : ''); tete.innerHTML = teteSeries(plus); }
   $('#f-series').innerHTML = EXO.series.map((x, k) => htmlSerie(x, k, {
-    lect, plus, ph: EXO.plan?.[k]?.reps || cibleReps || repsDe(avant[k]?.rep) || '', phPlus: separerPlus(avant[k]?.rep)[1],
+    lect, plus, prePlus: lirePart(e)[k], ph: EXO.plan?.[k]?.reps || cibleReps || repsDe(avant[k]?.rep) || '', phPlus: separerPlus(avant[k]?.rep)[1],
     pd: x.poids || (o?.action === 'monter' ? fr(o.poids, 2) : '')
-  })).join('') + (lect ? '' : (EXO.series.some(x => x.ok) ? '<p class="aide-modif">Maintiens une série faite pour la modifier.</p>' : '') + lienPlus(plus));
+  })).join('') + (lect ? '' : '<p class="aide-modif">Maintiens une série pour la modifier ou ajouter des reps partielles (+1, +2…).</p>' + lienPlus(plus));
   if (lect) return;
   const redessiner = () => dessinerSeriesExo(cibleReps, o);
   $('#f-plus-bascule').onclick = () => basculerPlus(e, redessiner);
@@ -1210,6 +1236,7 @@ function dessinerSeriesExo(cibleReps, o) {
     const k = +l.dataset.k;
     brancherSerie(l, EXO.series[k], k, {
       liste: EXO.series, avant, marquer: () => { EXO.modifie = true; }, redessiner, sauver: () => sauverExo(EXO.i, true),
+      part: { lire: j => lirePart(e)[j] || 0, garder: (j, n) => garderPart(e, j, n) },
       apres: () => { if (EXO.series.some(y => !y.ok)) lancerRepos(); },
       kgInputs: () => $$('#f-series .in-kg'), ligne: m => $$('#f-series .serie')[m]
     });
@@ -1283,18 +1310,19 @@ function dessinerSeriesSuperset() {
     M.forEach((m, mi) => {
       const x = m.series[t]; if (!x) return;
       h += htmlSerie(x, t, {
-        plus, m: mi, etiquette: `<span class="sup-lettre">${m.lettre}</span>`, lib: nomSans(m.e.nom) + ', tour ' + (t + 1),
+        plus, prePlus: lirePart(m.e)[t], m: mi, etiquette: `<span class="sup-lettre">${m.lettre}</span>`, lib: nomSans(m.e.nom) + ', tour ' + (t + 1),
         ph: m.plan?.[t]?.reps || m.o?.reps || repsDe(m.avant[t]?.rep) || '', phPlus: separerPlus(m.avant[t]?.rep)[1],
         pd: x.poids || (m.o?.action === 'monter' ? fr(m.o.poids, 2) : '')
       });
     });
   }
-  $('#f-series').innerHTML = h + (M.some(m => m.series.some(x => x.ok)) ? '<p class="aide-modif">Maintiens une série faite pour la modifier.</p>' : '') + lienPlus(plus);
-  $('#f-plus-bascule').onclick = () => { const v = !plus; M.forEach(m => garder('plus_' + cle(m.e.nom), v)); dessinerSeriesSuperset(); toast(v ? 'Colonne « + après » ajoutée' : 'Colonne « + après » retirée'); };
+  $('#f-series').innerHTML = h + '<p class="aide-modif">Maintiens une série pour la modifier ou ajouter des reps partielles (+1, +2…).</p>' + lienPlus(plus);
+  $('#f-plus-bascule').onclick = () => { const v = !plus; M.forEach(m => { garder('plus_' + cle(m.e.nom), v); if (!v) garder(clePart(m.e), {}); }); dessinerSeriesSuperset(); toast(v ? 'Colonne « + après » ajoutée' : 'Colonne « + après » retirée'); };
   $$('#f-series .serie').forEach(l => {
     const mi = +l.dataset.m, t = +l.dataset.k, m = M[mi];
     brancherSerie(l, m.series[t], t, {
       liste: m.series, avant: m.avant, nom: m.lettre, marquer: () => { m.modifie = true; EXO.modifie = true; },
+      part: { lire: j => lirePart(m.e)[j] || 0, garder: (j, n) => garderPart(m.e, j, n) },
       redessiner: dessinerSeriesSuperset, sauver: () => sauverExo(EXO.i, true),
       kgInputs: () => $$(`#f-series .serie[data-m="${mi}"] .in-kg`), ligne: k => $(`#f-series .serie[data-m="${mi}"][data-k="${k}"]`),
       apres: k => {
