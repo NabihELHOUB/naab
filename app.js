@@ -17,7 +17,7 @@ function urlScriptValide(u) {
 })();
 const PARAMS = new URLSearchParams(location.search);
 let DEMO = PARAMS.has('demo') || sessionStorage.getItem('naab_demo') === '1';
-const VERSION = '2.7 · 02/12/2026';
+const VERSION = '3.0 · 22/12/2026';
 const reglages = () => ({ url: localStorage.getItem('naab_url') || '', jeton: localStorage.getItem('naab_jeton') || '' });
 const branche = () => DEMO || !!(reglages().url && reglages().jeton);
 const CLE = k => (DEMO ? 'demo_' : 'naab_') + k;
@@ -48,14 +48,48 @@ const famille = n => cle(n).replace(/\s*\+.*$/, '');
 const nomCourt = n => String(n || '').replace(/\s*\+\s*augmentation.*/i, '').replace(/Renfo \+ Thai/i, 'Renfo + thaï').replace(/^rest$/i, 'Repos').trim();
 const moyenne = l => { const v = l.filter(x => x != null && !isNaN(x)); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
 const lire = k => { try { return JSON.parse(localStorage.getItem(CLE(k)) || 'null'); } catch (e) { return null; } };
-const garder = (k, v) => { try { localStorage.setItem(CLE(k), JSON.stringify(v)); } catch (e) { /* plein : tant pis pour le cache */ } };
+const garder = (k, v) => {
+  const t = JSON.stringify(v);
+  try { localStorage.setItem(CLE(k), t); return true; } catch (e) { }
+  // Mémoire du téléphone pleine : on jette les vieilles copies de séances (relisibles en ligne), jamais les séries en attente.
+  try {
+    const pre = CLE('seance_'), auj = CLE('seance_' + iso(new Date()));
+    Object.keys(localStorage).filter(c => c.startsWith(pre) && c !== auj && c !== CLE(k)).forEach(c => localStorage.removeItem(c));
+    localStorage.setItem(CLE(k), t); return true;
+  } catch (e) { return false; }
+};
 let toastMinuteur = null;
 function toast(t, annuler) {
   const el = $('#toast'); el.textContent = t;
   if (annuler) { const b = document.createElement('button'); b.className = 'annuler'; b.textContent = 'Annuler'; b.onclick = () => { el.classList.remove('visible'); annuler(); }; el.appendChild(b); }
   el.classList.add('visible'); clearTimeout(toastMinuteur); toastMinuteur = setTimeout(() => el.classList.remove('visible'), annuler ? 5000 : 2800);
 }
-function vibrer(ms) { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { } }
+// Retour tactile : moteur de l'iPhone par le pont `naabNatif` (iOS ignore navigator.vibrate), vibreur ailleurs.
+function tactile(type) { try { window.webkit?.messageHandlers?.naabNatif?.postMessage({ cmd: 'tactile', type }); } catch (e) { } }
+function vibrer(ms) {
+  tactile(Array.isArray(ms) ? (ms[0] >= 100 ? 'alerte' : 'succes') : ms >= 20 ? 'moyen' : 'leger');
+  try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { }
+}
+const libKg = p => { const t = String(p ?? '').trim(); return !t ? '' : /^[\d.,]+$/.test(t) ? ' × ' + t + ' kg' : ' × ' + t; };
+// iOS n'applique l'état « appuyé » (:active) que si la page écoute le toucher.
+document.addEventListener('touchstart', () => { }, { passive: true });
+document.addEventListener('click', e => {
+  if (e.target.closest('#onglets button,.segments button,.jour,.navjour button,.pas button,.effort button')) tactile('selection');
+  else if (e.target.closest('.btn,.ensuite,.ligne-exo,.tuile,.carte-clic,.force,.aj-btn,.repos')) tactile('leger');
+}, true);
+
+// ---------- Le ton : des vraies phrases, courtes, comme un pote à la salle ----------
+const TON = {
+  monter: ['Tu as tout validé la dernière fois. On charge.', 'Barre plus lourde, même exécution.', 'Tu es prêt pour plus lourd. Vas-y.', 'On monte. Gaine et envoie.'],
+  garder: ['Une rep de plus que la dernière fois.', 'Va chercher la rep en plus.', 'La dernière rep, c\'est celle qui compte.', 'Même poids, une rep de mieux.'],
+  signaler: ['Ça coince en ce moment. Une rep de plus, juste une.', 'Reste patient, ça va débloquer.', 'Prends tout ton repos et envoie.'],
+  lourd: ['Plus lourd que la dernière fois. Reste propre.'],
+  serie: ['Propre', 'Solide', 'Bien envoyé', 'Ça passe'],
+  repos: ['Repos fini. À toi.', 'C\'est reparti.', 'Allez, on y retourne.'],
+  fini: ['Exo plié. Au suivant.', 'C\'est fait. Au suivant.'],
+  seance: ['Séance pliée', 'Gros boulot', 'C\'est dans la boîte']
+};
+const phrase = (quoi, graine) => { const l = TON[quoi], t = String(graine); let h = 0; for (const c of t) h = (h * 31 + c.charCodeAt(0)) >>> 0; return l[h % l.length]; };
 
 // ---------- Appels au script Google ----------
 async function appel(action, donnees = {}) {
@@ -76,33 +110,83 @@ async function appel(action, donnees = {}) {
   } finally { clearTimeout(minut); }
   let json;
   try { json = JSON.parse(txt); } catch (e) { throw new Error('Google a renvoyé une erreur au lieu de tes données'); }
-  if (json.erreur) throw new Error(json.erreur);
+  if (json.erreur) { const er = new Error(json.erreur); er.serveur = true; throw er; }
   return json;
 }
 const LECTURES = new Set(['accueil', 'seance', 'resume', 'onglet', 'photo', 'rechercher_aliment', 'infos_semaine', 'test']);
 
 // ---------- File d'attente (pas de réseau à la salle) ----------
+// Règle : une série est d'abord écrite DANS LE TÉLÉPHONE, puis envoyée. Un seul envoi à la fois, dans l'ordre ; elle ne quitte
+// la file qu'une fois confirmée par la V2.7. Appli fermée, réseau coupé, deux ✓ rapides : rien ne se perd ni ne se croise.
 const file = () => lire('file') || [];
-const ecrireFile = f => { garder('file', f); afficherSync(); };
+const ecrireFile = f => { if (!garder('file', f)) toast('Mémoire du téléphone pleine : garde l\'appli ouverte jusqu\'au retour du réseau'); afficherSync(); };
+const cleEnvoi = x => (x._action || 'ecrire') + '|' + x.date + '|' + (x.ligne ?? '');
+const attentes = {}, derniersEnvois = {};
+let nEnvoi = 0, fileEnCours = null, fileBloquee = false, relanceFile = null;
 function afficherSync() {
-  const n = file().length, el = $('#seance-sync');
-  el.textContent = n ? n + ' exercice' + (n > 1 ? 's' : '') + ' en attente de réseau' : (DEMO ? 'Mode exemple · mémoire locale' : 'Synchronisé avec ta V2.7');
-  el.style.color = n ? 'var(--rouge)' : '';
+  const n = file().length, el = $('#seance-sync'), bloque = n && (fileBloquee || !navigator.onLine);
+  el.textContent = bloque ? 'Hors ligne. Tes séries sont gardées ici.' : '';
+  el.classList.toggle('attente', !!bloque);
   try { if (SEANCE && !feuilleOuverte && $('#liste-exos .ligne-exo')) dessinerSeance(); } catch (e) { }
 }
 function statutEnvoi(S, e, ok) {
-  if (file().some(x => x.date === S.date && x.ligne === e.ligne)) return '<span class="envoi attente">· en attente réseau</span>';
-  return ok ? '<span class="envoi ok" aria-label="Enregistré">✓</span>' : '';
+  if (file().some(x => x.date === S.date && x.ligne === e.ligne)) return fileBloquee || !navigator.onLine ? '<span class="envoi attente">gardé, partira au retour du réseau</span>' : '';
+  return '';
 }
-async function viderFile() {
-  let f = file();
-  while (f.length) {
-    try { await appel('ecrire', f[0]); } catch (e) { if (!/refuse|introuvable|change|reconnue/.test(e.message)) break; }
-    f.shift(); ecrireFile(f);
+function mettreEnFile(envoi, action) {
+  const x = Object.assign({}, envoi, { _id: Date.now() + '-' + (++nEnvoi) }); if (action) x._action = action;
+  const p = new Promise(ok => { attentes[x._id] = ok; });
+  ecrireFile([...file(), x]); viderFile();
+  return p;
+}
+const finirEnvoi = (id, res) => { const ok = attentes[id]; delete attentes[id]; if (ok) ok(res); return !!ok; };
+function viderFile() {
+  if (fileEnCours) return fileEnCours;
+  fileEnCours = travaillerFile().catch(() => { fileBloquee = true; }).then(() => { fileEnCours = null; afficherSync(); if (file().length && !fileBloquee) return viderFile(); });
+  return fileEnCours;
+}
+async function travaillerFile() {
+  clearTimeout(relanceFile);
+  if (file().some(x => !x._id)) garder('file', file().map((x, k) => x._id ? x : Object.assign(x, { _id: 'ancien-' + k + '-' + Date.now() })));
+  for (;;) {
+    const f = file(); if (!f.length) { fileBloquee = false; return; }
+    const x = f[0], plusRecent = f.findIndex((y, k) => k && cleEnvoi(y) === cleEnvoi(x));
+    if (plusRecent > 0) { f[plusRecent] = Object.assign({}, x, f[plusRecent]); garder('file', f.slice(1)); finirEnvoi(x._id, { remplace: true }); continue; }
+    const envoi = Object.assign({}, x); ['_id', '_action', '_essais'].forEach(k => delete envoi[k]);
+    const sortir = () => garder('file', file().filter(y => y._id !== x._id));
+    try {
+      const rep = await appel(x._action || 'ecrire', envoi);
+      derniersEnvois[cleEnvoi(x)] = { x, t: Date.now() }; sortir(); fileBloquee = false; finirEnvoi(x._id, { ok: true, r: rep });
+    } catch (e) {
+      const essais = (x._essais || 0) + 1;
+      if (/refuse|introuvable|change|reconnue|branché/.test(e.message) || (e.serveur && essais >= 5)) {
+        sortir(); garder('rejets', [...(lire('rejets') || []), { x, erreur: e.message, t: Date.now() }].slice(-20));
+        if (!finirEnvoi(x._id, { refus: e.message })) toast('V2.7 : ' + e.message);
+        continue;
+      }
+      garder('file', file().map(y => y._id === x._id ? Object.assign(y, { _essais: essais }) : y));
+      fileBloquee = true; Object.keys(attentes).forEach(id => finirEnvoi(id, { attente: true }));
+      relanceFile = setTimeout(viderFile, 20e3);
+      return;
+    }
   }
 }
+// Une lecture de la V2.7 ne doit jamais effacer à l'écran ce qui attend encore (ou vient juste de partir pendant la lecture).
+function avecFile(S, debut) {
+  if (!S || !S.exercices) return S;
+  const recents = Object.values(derniersEnvois).filter(v => v.t >= (debut || Infinity)).map(v => v.x), local = lire('seance_' + S.date);
+  [...recents, ...file()].forEach(x => {
+    if (x.date !== S.date) return;
+    if (x._action === 'ecrire_bas') { if (S.bas && local?.bas) S.bas = local.bas; return; }
+    const e = S.exercices.find(y => y.ligne === x.ligne && cle(y.nom) === cle(x.nom)); if (!e) return;
+    ['rep', 'poids', 'remarque', 'rpe'].forEach(k => { if (x[k] != null) e[k] = x[k]; });
+    if (/\d/.test(x.rep || '')) e.barre = false;
+    if (e.boxe) { const l = local?.exercices?.find(y => y.ligne === x.ligne); if (l) { e.statut_boxe = l.statut_boxe; e.type_boxe = l.type_boxe; } }
+  });
+  return S;
+}
 window.addEventListener('online', () => { bandeau(''); viderFile(); });
-window.addEventListener('offline', () => bandeau('Hors ligne : tes séries attendent dans le téléphone'));
+window.addEventListener('offline', () => { afficherSync(); bandeau('Hors ligne. Tes séries restent dans le téléphone.'); setTimeout(() => bandeau(''), 4000); });
 function bandeau(t) { const b = $('#reseau'); b.textContent = t; b.classList.toggle('visible', !!t); }
 
 // ---------- Navigation (chaque onglet garde sa position, comme sur iOS) ----------
@@ -113,7 +197,9 @@ function aller(nom, ancre) {
   $$('.ecran').forEach(e => e.classList.toggle('actif', e.id === 'e-' + nom));
   $$('#onglets button').forEach(b => b.classList.toggle('actif', b.dataset.e === nom));
   $('#onglets').classList.toggle('cache', !ONGLETS.includes(nom));
-  ecranActuel = nom;
+  if (ONGLETS.includes(nom)) $('#onglets').style.setProperty('--i', ONGLETS.indexOf(nom));
+  ecranActuel = nom; majReposMini();
+  if (ancre) { const el = document.getElementById(ancre), v = el && (el.matches('details') ? el : el.closest('details')); if (v) v.open = true; }
   if (ancre) requestAnimationFrame(() => document.getElementById(ancre)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   else window.scrollTo(0, positions[nom] || 0);
   if (nom === 'seance') chargerSeance(jourChoisi);
@@ -129,6 +215,8 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-aller]');
   if (b) aller(b.dataset.aller, b.dataset.ancre);
 });
+$('#r-lucas').onclick = () => ouvrirFinSemaineLucas(lundiLucasDefaut());
+document.addEventListener('toggle', e => { if (e.target.id === 'pli-photos' && e.target.open) dessinerPhotos(); }, true);
 $('#b-reglages').onclick = () => aller('reglages');
 $('#b-objectifs').onclick = () => ouvrirObjectifs();
 $('#b-nouveau-bilan').onclick = () => ouvrirNouveauBilan('mens');
@@ -207,7 +295,9 @@ function charger(force) {
   ETAT.accueil = ETAT.resume = 'attente';
   if (!A || A.aujourdhui !== AUJ || Date.now() - new Date(A.lu_le || 0) > 5 * 60e3) $('#maj').textContent = 'Mise à jour depuis tes fichiers…';
   if (!A) $('#salut').textContent = 'Salut Naab.';
+  const debutLecture = Date.now();
   const pA = appel('accueil', { date: AUJ }).then(x => {
+    Object.values(x.seances || {}).forEach(s => avecFile(s, debutLecture));
     A = x; garder('accueil', x); ETAT.accueil = 'ok';
     const ts = Date.now();
     Object.entries(x.seances || {}).forEach(([d, s]) => { garder('seance_' + d, s); garder('seance_ts_' + d, ts); });
@@ -257,41 +347,22 @@ function dessinerAccueil() {
   const tousExos = se?.exercices?.filter(e => String(e.set).trim()) || [];
   const travail = tousExos.filter(e => !e.barre);
   const faites = travail.filter(e => fait(e.rep)).length;
-  let salut, quoi = '', bouton = 'Commencer la séance', cible = AUJ;
+  let salut, quoi = '', bouton = 'C\'est parti', cible = AUJ;
   const vide = (A.semaine || []).length && A.semaine.every(s => s.etat === 'repos' && !s.total);
-  if (A.aujourdhui && A.aujourdhui !== AUJ) { salut = 'Salut Naab.'; quoi = ETAT.accueil !== 'attente' && ETAT.accueil !== 'ok' ? esc(ETAT.accueil) + '.' : 'Lecture de ta semaine…'; bouton = 'Ouvrir la séance'; }
-  else if (vide) {
-    salut = 'Semaine <span class="surligne">à venir</span>.';
-    quoi = 'Semaine du ' + court(A.semaine[0].date) + ' pas encore écrite par ton coach.';
-    bouton = 'Voir ma semaine';
-  }
-  else if (!auj || auj.etat === 'vide') { salut = 'Salut Naab.'; quoi = 'Rien de prévu aujourd\'hui.'; bouton = 'Voir ma semaine'; }
-  else if (auj.etat === 'barre') {
-    if (tousExos.length && !/rest|repos/i.test(auj.nom)) {
-      salut = 'Aujourd\'hui : <span class="surligne">' + esc(nom) + '</span>.';
-      quoi = tousExos.length + ' exos copiés (texte barré · en attente de Lucas).';
-      bouton = 'Voir les ' + tousExos.length + ' exos copiés'; cible = AUJ;
-    } else {
-      salut = 'Aujourd\'hui, <span class="surligne">repos</span>.';
-      quoi = 'Copie provisoire barrée par ton coach.'; bouton = 'Voir ma semaine'; cible = AUJ;
-    }
-  }
-  else if (auj.etat === 'repos') {
-    salut = 'Aujourd\'hui, <span class="surligne">repos</span>.';
-    const proch = (A.semaine || []).find(s => s.date > AUJ && s.etat !== 'repos');
-    quoi = proch ? 'Prochaine : <b>' + esc(nomCourt(proch.nom)) + '</b> (' + JOURS[deIso(proch.date).getDay()] + (proch.etat === 'barre' ? ', copie' : '') + ').' : 'Marche, dors, mange ta cible.';
-    if (proch) { bouton = (proch.etat === 'barre' ? 'Voir ' : 'Préparer ') + nomCourt(proch.nom); cible = proch.date; } else { bouton = 'Voir demain'; cible = decaler(AUJ, 1); }
-  } else if (auj.etat === 'fait' || (travail.length && faites === travail.length)) {
-    salut = 'Séance faite, <span class="surligne">bien joué</span>.';
-    quoi = esc(nom) + ' · ' + travail.length + ' exercices notés.';
-    bouton = 'Revoir la séance';
-  } else {
-    salut = 'Aujourd\'hui c\'est <span class="surligne">' + esc(nom) + '</span>.';
-    const premier = travail.find(e => !fait(e.rep));
-    const o = premier && objectif(premier, se.nom);
-    const lblObj = o ? (o.action === 'monter' ? 'monte à ' + o.court : 'objectif ' + o.court) : '';
-    quoi = travail.length ? travail.length + ' exos' + (premier ? ' · début : <b>' + esc(premier.nom.replace(/^\+\s*/, '')) + '</b>' + (lblObj ? ' (' + esc(lblObj) + ')' : '') : '') : '';
-    if (faites) bouton = 'Reprendre la séance (' + faites + '/' + travail.length + ')';
+  const proch = (A.semaine || []).find(s => s.date > AUJ && s.etat !== 'repos' && s.etat !== 'vide');
+  if (A.aujourdhui && A.aujourdhui !== AUJ) { salut = 'Salut Naab'; quoi = ETAT.accueil !== 'attente' && ETAT.accueil !== 'ok' ? 'Pas de connexion pour l\'instant.' : 'Je lis ta semaine.'; bouton = 'Ouvrir la séance'; }
+  else if (vide) { salut = 'Semaine vide'; quoi = 'Lucas ne l\'a pas encore écrite.'; bouton = 'Voir ma semaine'; }
+  else if (!auj || auj.etat === 'vide') { salut = 'Rien de prévu'; quoi = 'Profites-en pour marcher.'; bouton = 'Voir ma semaine'; }
+  else if (auj.etat === 'barre' && tousExos.length && !/rest|repos/i.test(auj.nom)) { salut = esc(nom); quoi = 'Lucas ne l\'a pas encore validée. Tu peux la faire quand même.'; bouton = 'Voir la séance'; }
+  else if (auj.etat === 'repos' || auj.etat === 'barre') {
+    salut = 'Repos'; quoi = 'Le muscle se construit aujourd\'hui. Mange et dors.';
+    if (proch) { bouton = 'Voir ' + nomCourt(proch.nom); cible = proch.date; } else { bouton = 'Voir demain'; cible = decaler(AUJ, 1); }
+  } else if (auj.etat === 'fait' || (travail.length && faites === travail.length)) { salut = phrase('seance', AUJ); quoi = esc(nom) + ', c\'est fait. Va manger.'; bouton = 'Revoir la séance'; }
+  else {
+    salut = esc(nom);
+    const premier = travail.find(e => !fait(e.rep)), o = premier && objectif(premier, se.nom), nomP = premier ? esc(nomSans(premier.nom)) : '';
+    if (faites) { quoi = 'Encore ' + (travail.length - faites) + (travail.length - faites > 1 ? ' exos.' : ' exo.') + ' Lâche rien.'; bouton = 'On continue'; }
+    else if (premier) quoi = o?.action === 'monter' && o.poids ? nomP + ' à <b>' + fr(o.poids, 2) + ' kg</b>. On charge.' : 'On ouvre avec ' + nomP + '.';
   }
   $('#salut').innerHTML = salut; $('#quoi').innerHTML = quoi;
   $('#b-seance-jour').textContent = bouton;
@@ -299,18 +370,44 @@ function dessinerAccueil() {
   $('#b-seance-jour').onclick = () => { jourChoisi = cible || AUJ; aller('seance'); };
   dessinerSemaine(); dessinerTuiles(); dessinerRappelBilan(); dessinerMot(); dessinerRegularite(); dessinerCarteLucas();
   const lu = A.lu_le ? new Date(A.lu_le) : null;
-  $('#maj').textContent = (lu ? 'Mis à jour à ' + lu.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '') + (DEMO ? ' · mode exemple' : '');
+  $('#maj').textContent = DEMO ? 'Mode exemple' : lu && Date.now() - lu > 6 * 3600e3 ? 'Dernière lecture ' + court(iso(lu)) : '';
 }
 
 function dessinerSemaine() {
   if (A.aujourdhui && A.aujourdhui !== AUJ) { $('#semaine').innerHTML = ETAT.accueil !== 'attente' && ETAT.accueil !== 'ok' ? '<p class="petit" style="flex:1;text-align:center">Semaine pas encore lue · <button type="button" class="lien" data-reessayer>Réessayer</button></p>' : '<div class="squelette" style="height:56px;flex:1"></div>'; return; }
-  $('#semaine').innerHTML = (A.semaine || []).map((s, i) => {
-    const sym = { fait: '✓', repos: '–', aujourdhui: '•', partiel: '½', manque: '×', avenir: '○', vide: '', barre: '≈' }[s.etat] || '';
-    const mot = { fait: 'fait', repos: 'repos', aujourdhui: 'auj.', partiel: 'partiel', manque: 'manqué', avenir: 'prévu', vide: '', barre: 'copie' }[s.etat] || '';
-    const lib = s.etat === 'repos' ? 'Repos' : nomCourt(s.nom);
-    return `<button class="jour ${s.etat}" data-d="${s.date}" aria-label="${JOURS[deIso(s.date).getDay()]} : ${esc(lib)}, ${s.etat === 'barre' ? 'copie barrée en attente du coach' : s.etat}"><div class="j">${JC[i]}</div><div class="r">${sym}</div><div class="m">${mot}</div></button>`;
-  }).join('');
+  const S7 = A.semaine || [], prevues = S7.filter(s => !['repos', 'vide'].includes(s.etat)), faites = prevues.filter(s => s.etat === 'fait').length;
+  $('#semaine').innerHTML = `<button type="button" class="semaine-barre" aria-label="${faites} séance${faites > 1 ? 's' : ''} faite${faites > 1 ? 's' : ''} sur ${prevues.length} cette semaine">${barreSemaine(faites, prevues.length)}<span class="semaine-mot"><b>${faites}</b> sur ${prevues.length}</span></button><div class="semaine-jours">` + S7.map((s, i) => {
+    const lib = s.etat === 'repos' ? 'Repos' : nomCourt(s.nom), etat = { fait: 'faite', repos: 'repos', aujourdhui: 'aujourd\'hui', partiel: 'commencée', manque: 'manquée', avenir: 'prévue', barre: 'pas encore validée par Lucas' }[s.etat] || '';
+    return `<button type="button" class="jour ${s.etat}${s.date === AUJ ? ' ici' : ''}" data-d="${s.date}" aria-label="${JOURS[deIso(s.date).getDay()]} : ${esc(lib)}, ${etat}"><span class="j">${JC[i][0]}</span><i></i></button>`;
+  }).join('') + '</div>';
+  $('#semaine .semaine-barre').onclick = ouvrirMotDetail;
   $$('#semaine .jour').forEach(b => b.onclick = () => { jourChoisi = b.dataset.d; aller('seance'); });
+}
+
+// La semaine est une barre qu'on charge : un disque de chaque côté par séance faite. Les disques en contour restent à gagner.
+function barreSemaine(faites, prevues) {
+  const D = [['25', 64, 11], ['20', 64, 11], ['15', 54, 10], ['10', 46, 9], ['5', 36, 8], ['petit', 28, 7], ['petit', 24, 7]], n = Math.min(7, Math.max(prevues, faites, 1));
+  let x = 0, g = '';
+  for (let k = 0; k < n; k++) {
+    const [c, h, w] = D[k], plein = k < faites, st = plein ? `fill="var(--disque-${c})"` : 'fill="none" stroke="var(--encre-3)" stroke-width="1.5" opacity=".55"';
+    [112 - x - w, 188 + x].forEach(px => { g += `<rect x="${px}" y="${36 - h / 2}" width="${w}" height="${h}" rx="3" ${st}/>`; }); x += w + 3;
+  }
+  return `<svg viewBox="0 0 300 72" aria-hidden="true"><rect x="22" y="33.5" width="256" height="5" rx="2.5" fill="var(--encre-3)"/><rect x="113" y="28" width="5" height="16" rx="2" fill="var(--encre-2)"/><rect x="182" y="28" width="5" height="16" rx="2" fill="var(--encre-2)"/>${g}</svg>`;
+}
+// Cadran de balance : la graduation tourne, l'aiguille reste au milieu.
+function cadranPoids(kg) {
+  if (kg == null) return '';
+  let g = ''; const R0 = 92, cx = 80, cy = 100;
+  for (let v = Math.ceil((kg - 1.15) * 5); v <= (kg + 1.15) * 5; v++) {
+    const p = v / 5, a = (p - kg) * 38 * Math.PI / 180, gros = v % 5 === 0, r1 = R0 - (gros ? 14 : 8), X = r => (cx + r * Math.sin(a)).toFixed(1), Y = r => (cy - r * Math.cos(a)).toFixed(1);
+    g += `<line x1="${X(R0)}" y1="${Y(R0)}" x2="${X(r1)}" y2="${Y(r1)}" stroke="var(--encre-${gros ? 2 : 3})" stroke-width="${gros ? 2 : 1.2}" stroke-linecap="round"/>` + (gros ? `<text x="${X(R0 - 24)}" y="${Y(R0 - 24)}" text-anchor="middle">${p}</text>` : '');
+  }
+  return `<svg class="cadran" viewBox="0 0 160 56" aria-hidden="true">${g}<path d="M80 4v24" stroke="var(--accent-trait)" stroke-width="3" stroke-linecap="round"/></svg>`;
+}
+// Piste d'athlétisme : le tour complet = l'objectif de pas.
+function pistePas(part) {
+  const d = 'M80 5H122a20 20 0 0 1 0 40H38a20 20 0 0 1 0-40H80';
+  return `<svg class="piste" viewBox="0 0 160 50" aria-hidden="true"><path d="${d}" pathLength="100" fill="none" stroke="var(--trait)" stroke-width="8"/><path d="${d}" pathLength="100" fill="none" stroke="var(--vert)" stroke-width="8" stroke-linecap="round" stroke-dasharray="${Math.max(0.1, Math.min(1, part || 0) * 100).toFixed(1)} 200"/><path d="${d}" fill="none" stroke="var(--carte)" stroke-width=".8"/></svg>`;
 }
 
 function dessinerTuiles() {
@@ -318,43 +415,13 @@ function dessinerTuiles() {
   const p = pesees(), der = p.filter(x => ecartJours(x[0], AUJ) < 7);
   const m7 = moyenne(der.map(x => x[1]));
   const tend = (R?.poids || []).length ? R.poids[R.poids.length - 1][2] : null;
-  const rm = rythmePoidsMois();
-  const clsPoids = rm == null || Math.abs(rm) < 0.08 ? '' : (rm >= 0.1 && rm <= 0.55 ? 'bon' : rm > 0.8 ? 'mauvais' : '');
-  const txtPoids = rm == null ? 'tendance lissée' : Math.abs(rm) < 0.08 ? 'stable' : `${signe(rm, 1)} kg/mois`;
-
   const n = joursNutri().filter(j => ecartJours(j.date, AUJ) < 7 && ecartJours(j.date, AUJ) >= 0);
   const k7 = moyenne(n.filter(j => j.kcal > 0).map(j => j.kcal));
   const pas7 = moyenne(n.filter(j => j.pas > 0).map(j => j.pas));
-  const p7 = moyenne(n.filter(j => j.p > 0).map(j => j.p));
-  const g7 = moyenne(n.filter(j => j.g > 0).map(j => j.g));
-  const l7 = moyenne(n.filter(j => j.l > 0).map(j => j.l));
-  const aMacros = p7 != null && g7 != null && l7 != null;
-  const cm = cibles.macros;
-
-  const blocNutriDroite = aMacros
-    ? `<div class="nutri-pgl">
-        <div class="mini-m"><span><em>P</em>${ent(p7)}g</span><div class="jauge-fine p"><i style="width:${Math.min(100, p7 / (cm?.p || 180) * 100)}%"></i></div></div>
-        <div class="mini-m"><span><em>G</em>${ent(g7)}g</span><div class="jauge-fine g"><i style="width:${Math.min(100, g7 / (cm?.g || 250) * 100)}%"></i></div></div>
-        <div class="mini-m"><span><em>L</em>${ent(l7)}g</span><div class="jauge-fine l"><i style="width:${Math.min(100, l7 / (cm?.l || 80) * 100)}%"></i></div></div>
-      </div>`
-    : `<div style="flex:1;max-width:150px"><div class="jauge"><i style="width:${Math.min(100, (k7 || 0) / cibles.kcal * 100)}%"></i></div></div>`;
-
   $('#tuiles').innerHTML =
-    `<button type="button" class="tuile" data-aller="progres" aria-label="Poids lissé">
-      <div class="tuile-tete"><span class="l">Poids</span><span class="chev" aria-hidden="true">›</span></div>
-      <div><div class="v">${kg1(tend ?? m7)}<small>kg</small></div><div class="s ${clsPoids}">${esc(txtPoids)}</div></div>
-    </button>` +
-    `<button type="button" class="tuile" data-aller="nutrition" aria-label="Pas quotidiens">
-      <div class="tuile-tete"><span class="l">Pas</span><span class="chev" aria-hidden="true">›</span></div>
-      <div><div class="v">${pas7 ? ent(pas7) : '–'}</div><div class="s ${pas7 >= cibles.pas ? 'bon' : ''}">/ ${ent(cibles.pas)} · 7 j</div></div>
-    </button>` +
-    `<button type="button" class="tuile pleine" data-aller="nutrition" aria-label="Nutrition et macros">
-      <div class="tuile-tete"><span class="l">Nutrition</span><span class="chev" aria-hidden="true">›</span></div>
-      <div class="nutri-resume">
-        <div class="nutri-kcal"><div class="v">${ent(k7)}<small>/ ${ent(cibles.kcal)} kcal</small></div><div class="s">moy. 7 jours</div></div>
-        ${blocNutriDroite}
-      </div>
-    </button>`;
+    `<button type="button" class="tuile" data-aller="progres" aria-label="Poids ${kg1(tend ?? m7)} kilos">${cadranPoids(tend ?? m7)}<span class="v">${kg1(tend ?? m7)}<small>kg</small></span></button>` +
+    `<button type="button" class="tuile" data-aller="nutrition" data-ancre="pli-pas" aria-label="${pas7 ? ent(pas7) : 'Aucun'} pas par jour, objectif ${ent(cibles.pas)}">${pistePas((pas7 || 0) / cibles.pas)}<span class="v">${pas7 ? ent(pas7) : '–'}<small>pas</small></span></button>` +
+    `<button type="button" class="tuile pleine" data-aller="nutrition" aria-label="${ent(k7)} kilocalories par jour, cible ${ent(cibles.kcal)}"><span class="v">${ent(k7)}<small>kcal par jour</small></span><span class="kcal-jauge"><i style="transform:scaleX(${Math.min(1, (k7 || 0) / cibles.kcal).toFixed(3)})"></i></span></button>`;
 }
 
 function phraseEnergie(e) {
@@ -366,10 +433,10 @@ function phraseEnergie(e) {
   const c = ciblesActuelles().kcal || e.cible_kcal;
   const pk = (pesees().slice(-1)[0] || [0, 70])[1], km = (e.pct_par_mois || 0) * pk / 100, vise = signe(0.005 * pk, 2);
   switch (e.decision) {
-    case 'manger_la_cible': return { titre: 'Mange ta cible', cls: 'jaune', txt: `Moyenne ${lblPer} à ${ent(k)} kcal/j pour ${ent(c)} visées : atteins d'abord ta cible actuelle.` };
-    case 'monter': return { titre: `Monte à ${ent(e.nouvelle_cible)} kcal`, cls: 'jaune', txt: `Rythme trop lent (${signe(km, 1)} kg/mois, visé ${vise}) : +${ent(e.nouvelle_cible - c)} kcal/j.` };
-    case 'baisser': return { titre: `Descends à ${ent(e.nouvelle_cible)} kcal`, cls: 'alerte', txt: `Hausse un peu rapide (${signe(km, 1)} kg/mois) : −${ent(c - e.nouvelle_cible)} kcal/j.` };
-    case 'garder': return { titre: `Garde ${ent(c)} kcal`, cls: 'bon', txt: /pas ont changé/.test(e.raison) ? 'Tes pas ont beaucoup bougé : on attend une semaine stable avant d\'ajuster.' : `Rythme propre (${signe(km, 1)} kg/mois) avec ${ent(k)} kcal/j (${lblPer}).` };
+    case 'manger_la_cible': return { titre: 'Mange ta cible', cls: 'jaune', txt: `Tu es à ${ent(k)} kcal par jour. Vise ${ent(c)}.` };
+    case 'monter': return { titre: `Monte à ${ent(e.nouvelle_cible)} kcal`, cls: 'jaune', txt: `Tu prends trop lentement. Mange ${ent(e.nouvelle_cible - c)} kcal de plus par jour.` };
+    case 'baisser': return { titre: `Descends à ${ent(e.nouvelle_cible)} kcal`, cls: 'alerte', txt: `Tu prends un peu vite. Enlève ${ent(c - e.nouvelle_cible)} kcal par jour.` };
+    case 'garder': return { titre: `Garde ${ent(c)} kcal`, cls: 'bon', txt: /pas ont changé/.test(e.raison) ? 'Tes pas ont bougé. On attend une semaine avant de toucher à quoi que ce soit.' : `Tu prends ${fr(km, 1)} kg par mois. C'est pile ce qu'il faut.` };
     default: return { titre: 'Encore quelques pesées', cls: '', txt: '20 pesées sur 4 semaines suffisent pour estimer ta dépense réelle.' };
   }
 }
@@ -381,7 +448,7 @@ function construirePointSemaine() {
   if (!R) return null;
   const c = R.coach || {}, l = [], pastilles = [], nrj = phraseEnergie(R.energie);
   const manque = Math.max(0, (c.prevues || 0) - (c.faites || 0));
-  if (c.prevues) l.push({ cls: manque <= 0 ? 'bon' : manque === 1 ? '' : 'alerte', t: `<b>${c.faites}/${c.prevues} séances faites</b>${manque > 0 ? ' sur la période suivie. La prochaine séance est celle qui compte.' : ' — semaine complète.'}` });
+  if (c.prevues) l.push({ cls: manque <= 0 ? 'bon' : manque === 1 ? '' : 'alerte', t: `<b>${c.faites} séances sur ${c.prevues}.</b> ${manque > 0 ? 'La prochaine compte double.' : 'Semaine complète.'}` });
   (c.montees || []).slice(0, 3).forEach(m => {
     const pTxt = nombre(m.poids) ? String(m.poids).replace('.', ',') + ' kg' : '+lest';
     pastilles.push(`<span class="pastille monter">↑ ${esc(nomExoCourt(m.exo))} ${esc(pTxt)}</span>`);
@@ -389,7 +456,7 @@ function construirePointSemaine() {
   });
   (c.signaux || []).filter(s => !/neck|wrist|wrsit|poignet/i.test(s.exo)).slice(0, 2).forEach(s => {
     pastilles.push(`<span class="pastille signaler">⚠ ${esc(nomExoCourt(s.exo))}</span>`);
-    l.push({ cls: 'alerte', t: `<b>${esc(s.exo)}</b> stagne (${esc(s.raison.replace(/ : à regarder.*/, ''))}). Vérifie sommeil et calories avant de baisser de 10 %.` });
+    l.push({ cls: 'alerte', t: `<b>${esc(s.exo)}</b> ne bouge plus. Dors et mange avant de baisser la charge.` });
   });
   if (nrj) l.push({ cls: nrj.cls, t: `<b>${esc(nrj.titre)}.</b> ${esc(nrj.txt)}` });
   const segSeances = c.prevues ? `${c.faites}/${c.prevues} séances` : 'Point coach';
@@ -398,26 +465,13 @@ function construirePointSemaine() {
   const titre = manque > 1 ? 'On repart proprement' : (c.montees || []).length ? 'Ça monte, continue' : 'Semaine solide';
   return { titre, phrase, pastilles: pastilles.slice(0, 3), lignes: l, dateTxt: c.semaine ? 'depuis le ' + court(c.semaine) : '' };
 }
-function dessinerMot() {
-  const d = construirePointSemaine();
-  if (!d) return;
-  $('#mot-date').textContent = d.dateTxt;
-  $('#mot').innerHTML = `<div class="tete"><img src="img/avatar.jpg" alt=""></div>
-    <div class="mot-corps">
-      <div class="mot-phrase">${esc(d.phrase)}</div>
-      ${d.pastilles.length ? `<div class="mot-pastilles">${d.pastilles.join('')}</div>` : ''}
-    </div>
-    <span class="chev" aria-hidden="true">›</span>`;
-}
+function dessinerMot() { $('#mot-carte').classList.toggle('cache', !construirePointSemaine()); }
 function ouvrirMotDetail() {
   const d = construirePointSemaine();
   if (!d) return;
   EXO = null;
-  $('#f-etape').textContent = 'Le point de la semaine' + (d.dateTxt ? ' · ' + d.dateTxt : '');
-  $('#f-defile').innerHTML = `<div style="display:flex;align-items:center;gap:12px;margin-top:4px">
-      <div class="avatar"><img src="img/avatar.jpg" alt=""></div>
-      <div><h2 class="exo-titre" style="font-size:23px">${esc(d.titre)}</h2><p class="petit">Synthèse automatique de tes carnets</p></div>
-    </div>
+  $('#f-etape').textContent = 'Ta semaine';
+  $('#f-defile').innerHTML = `<h2 class="exo-titre">${esc(d.titre)}</h2>
     <ul class="mot-detail-liste">${d.lignes.map(x => `<li class="${x.cls}">${x.t}</li>`).join('')}</ul>`;
   configurerPiedFeuille('action', { texte: 'Fermer', second: true, action: fermerFeuille });
   $('#f-defile').scrollTop = 0;
@@ -438,15 +492,7 @@ function semainesCompletes() {
   });
   return [...sem.entries()].sort((a, b) => a[0] < b[0] ? -1 : 1).map(([w, x]) => ({ w, ...x, complete: x.fb ? x.fbFait >= x.fb : x.fait >= x.tot, encours: w === lundiDe(AUJ) }));
 }
-function dessinerRegularite() {
-  const l = semainesCompletes(); if (!l.length) return;
-  const der = l.slice(-12), passees = der.filter(x => !x.encours), n = passees.filter(x => x.complete).length;
-  $('#regularite').innerHTML = `<span class="reg-txt"><b>${n}/${passees.length}</b> semaines complètes</span>
-    <span class="reg-droite">
-      <span class="carres" aria-hidden="true">${der.map(x => `<i class="${x.encours ? 'encours' : x.complete ? 'plein' : x.fait ? 'moitie' : ''}" title="${court(x.w)}"></i>`).join('')}</span>
-      <span class="chev" aria-hidden="true">›</span>
-    </span>`;
-}
+function dessinerRegularite() { }
 
 // =====================================================================================
 // SÉANCE & FEUILLE
@@ -481,7 +527,7 @@ function objectif(e, nomSeance) {
   const o = objectifBrut(e, nomSeance);
   if (o && o.action !== 'monter' && e.avant) {
     const t = texteCibles(planSeries(e, o, lireSeries(e.avant.rep, e.avant.poids, e.set), lireSeries(e.rep, e.poids, e.set).length));
-    if (t) { o.court = t; o.grand = 'Bats ça : ' + t; }
+    if (t) { o.court = t; o.grand = t; }
   }
   return o;
 }
@@ -491,7 +537,7 @@ function objectifBrut(e, nomSeance) {
   const avMax = av.length ? Math.max(...av.map(x => repsDe(x.rep))) : null;
   const avMin = av.length ? Math.min(...av.map(x => repsDe(x.rep) || 0)) : null;
   if (o && o.action === 'monter') return { action: 'monter', poids: o.poids, poidsTxt: o.poids_txt || fr(o.poids, 2), reps: null, court: fr(o.poids, 2) + ' kg', grand: 'Monte à ' + (o.poids_txt || fr(o.poids, 2)) + ' kg', note: (o.seuil ? 'Tu as validé ' + o.seuil + ' reps propres sur toutes les séries : le poids monte.' : o.raison) };
-  if (o && o.reps_vise) return { action: o.action, poids: o.poids, reps: o.reps_vise, court: o.reps_vise + ' reps', grand: 'Bats ça : ' + o.reps_vise + ' reps', note: o.action === 'signaler' ? 'Bloqué depuis 4 séances. Vise +1 rep ; sinon −10 % sur 2 semaines ou variante coach.' : 'Le poids montera à ' + fr(o.seuil, 1) + ' reps sur toutes les séries.' };
+  if (o && o.reps_vise) return { action: o.action, poids: o.poids, reps: o.reps_vise, court: o.reps_vise + ' reps', grand: o.reps_vise + ' reps', note: o.action === 'signaler' ? 'Bloqué depuis 4 séances. Vise +1 rep ; sinon −10 % sur 2 semaines ou variante coach.' : 'Le poids montera à ' + fr(o.seuil, 1) + ' reps sur toutes les séries.' };
   const mPlage = String(e.objectif || '').match(/(\d+)\s*[-–à]\s*(\d+)/);
   if (av.length && mPlage && avMin >= +mPlage[2]) {
     const kgAv = nombre(String(e.avant.poids || '').split('/')[0]);
@@ -505,7 +551,7 @@ function objectifBrut(e, nomSeance) {
   if (avMax) {
     const plafond = mPlage ? +mPlage[2] : null;
     const cibleR = plafond ? Math.min(avMax + 1, plafond) : avMax + 1;
-    return { action: 'garder', plafond, poids: nombre(e.avant.poids), reps: cibleR, court: cibleR + ' reps', grand: 'Bats ça : ' + cibleR + ' reps', note: plafond ? `Vise ${plafond} reps propres sur toutes les séries avant de monter la charge.` : 'Une rep de plus que la semaine dernière.' };
+    return { action: 'garder', plafond, poids: nombre(e.avant.poids), reps: cibleR, court: cibleR + ' reps', grand: cibleR + ' reps', note: plafond ? `Vise ${plafond} reps propres sur toutes les séries avant de monter la charge.` : 'Une rep de plus que la semaine dernière.' };
   }
   return null;
 }
@@ -541,17 +587,18 @@ const texteCibles = plan => { const r = plan.map(p => p.reps).filter(Boolean); r
 let SEANCE = null, MODIFIE = false;
 function rafraichirSeance(se) { if (!se || !SEANCE || se.date !== SEANCE.date || MODIFIE || feuilleOuverte) return; if (JSON.stringify(se) !== JSON.stringify(SEANCE)) { SEANCE = se; dessinerSeance(); } }
 async function chargerSeance(date) {
-  $('#jour-lib').textContent = (date === AUJ ? 'Aujourd\'hui · ' : '') + joli(date);
+  $('#jour-lib').textContent = (date === AUJ ? 'Aujourd\'hui' : date === decaler(AUJ, 1) ? 'Demain' : date === decaler(AUJ, -1) ? 'Hier' : joli(date).replace(/^./, c => c.toUpperCase()));
   afficherSync(); MODIFIE = false;
   const g = lire('seance_' + date), ts = lire('seance_ts_' + date) || 0;
   if (g) {
     SEANCE = g; dessinerSeance();
     if (Date.now() - ts < 5 * 60e3) return;
   } else {
-    SEANCE = null; dessinerExtrasSeance(null); $('#seance-nom').textContent = ''; $('#fil').innerHTML = ''; $('#seance-resume').textContent = ''; $('#seance-carburant')?.classList.add('cache'); $('#seance-action').innerHTML = ''; $('#liste-exos').innerHTML = '<div class="squelette" style="height:66px"></div><div class="squelette" style="height:66px"></div><div class="squelette" style="height:66px"></div>';
+    SEANCE = null; dessinerExtrasSeance(null); $('#seance-nom').textContent = 'Séance'; $('#fil').innerHTML = ''; $('#seance-resume').textContent = ''; $('#seance-carburant')?.classList.add('cache'); $('#seance-action').innerHTML = ''; $('#liste-exos').innerHTML = '<div class="squelette" style="height:66px"></div><div class="squelette" style="height:66px"></div><div class="squelette" style="height:66px"></div>';
   }
+  const debutLecture = Date.now();
   try {
-    const frais = await appel('seance', { date });
+    const frais = avecFile(await appel('seance', { date }), debutLecture);
     garder('seance_' + date, frais); garder('seance_ts_' + date, Date.now());
     filetSecurite(frais);
     if (jourChoisi !== date) return;
@@ -604,36 +651,36 @@ function dessinerSeance() {
   dessinerExtrasSeance(S);
   const carbEl = $('#seance-carburant');
   if (carbEl) { carbEl.classList.add('cache'); carbEl.innerHTML = ''; }
-  if (!S.trouve) { $('#seance-nom').textContent = ''; $('#fil').innerHTML = ''; $('#seance-action').innerHTML = ''; $('#seance-resume').textContent = ''; $('#liste-exos').innerHTML = '<div class="vide-etat"><span class="main-ecrite">Rien dans la V2.7 ce jour-là.</span>Le coach n\'a peut-être pas encore préparé ce mois.</div>'; return; }
+  if (!S.trouve) { $('#seance-nom').textContent = 'Séance'; $('#fil').innerHTML = ''; $('#seance-action').innerHTML = ''; $('#seance-resume').textContent = ''; $('#liste-exos').innerHTML = '<div class="vide-etat"><span class="main-ecrite">Rien dans la V2.7 ce jour-là.</span>Le coach n\'a peut-être pas encore préparé ce mois.</div>'; return; }
   const Ttous = tousTravailDe(S), T = travailDe(S), nf = T.filter(x => fait(x.e.rep)).length;
   $('#seance-nom').textContent = nomCourt(S.nom) || 'Séance';
   if (S.a_venir && (/rest|repos/i.test(S.nom) || !Ttous.length)) {
     $('#fil').innerHTML = ''; $('#seance-action').innerHTML = ''; $('#seance-resume').textContent = 'Repos provisoire';
-    $('#liste-exos').innerHTML = '<div class="vide-etat"><span class="main-ecrite">Jour de repos.</span>Texte barré par ton coach dans la V2.7 en attendant d\'ajuster la semaine.</div>';
+    $('#liste-exos').innerHTML = '<div class="vide-etat"><span class="main-ecrite">Jour de repos.</span>Profites-en.</div>';
     return;
   }
   if (!S.a_venir && (/rest|repos/i.test(S.nom) || !T.length)) {
     const semVide = A && (A.semaine || []).some(x => x.date === S.date) && A.semaine.every(x => x.etat === 'repos' && !x.total);
     $('#fil').innerHTML = ''; $('#seance-action').innerHTML = ''; $('#seance-resume').textContent = '';
-    $('#liste-exos').innerHTML = (semVide ? '<div class="vide-etat"><span class="main-ecrite">Pas encore écrite.</span>Ton coach n\'a pas encore rempli cette semaine dans la V2.7.</div>' : '<div class="vide-etat"><span class="main-ecrite">Jour de repos.</span>Marche, dors, mange ta cible.</div>')
-      + (S.date >= AUJ ? '<button type="button" class="vac-lien" id="b-programmer"><b>Rien de programmé ? Programme-moi la séance</b><span>Comme Lucas : une séance de la semaine dernière, charges ajustées à ta progression</span></button>' : '');
+    $('#liste-exos').innerHTML = (semVide ? '<div class="vide-etat"><span class="main-ecrite">Pas encore écrite.</span>Ton coach n\'a pas encore rempli cette semaine dans la V2.7.</div>' : '<div class="vide-etat"><span class="main-ecrite">Jour de repos.</span>Le muscle se construit maintenant. Mange et dors.</div>')
+      + (S.date >= AUJ ? '<button type="button" class="vac-lien" id="b-programmer"><b>M\'entraîner quand même</b><span>Je te prépare une séance</span></button>' : '');
     if ($('#b-programmer')) $('#b-programmer').onclick = () => ouvrirProgrammer(S);
     return;
   }
   if (S.a_venir) {
     $('#fil').innerHTML = '';
-    $('#seance-resume').textContent = Ttous.length + ' exercices copiés · en attente de Lucas';
-    $('#seance-action').innerHTML = '<div class="bandeau-copie"><b>Copie provisoire (texte barré dans la V2.7)</b><span>Lucas a collé la semaine précédente en la barrant avant d\'ajuster tes charges. Tu peux la faire quand même : le barré s\'enlève dans la V2.7 et Lucas verra tes séries.</span></div><button class="btn principal" style="margin-top:12px" id="b-quand-meme">Faire cette séance maintenant</button>';
+    $('#seance-resume').textContent = '';
+    $('#seance-action').innerHTML = '<p class="petit">Lucas n\'a pas encore validé cette séance.</p><button class="btn principal" style="margin-top:12px" id="b-quand-meme">La faire quand même</button>';
     $('#b-quand-meme').onclick = () => faireQuandMeme(null);
   } else {
     $('#fil').innerHTML = T.map(x => `<i class="${fait(x.e.rep) ? 'fait' : ''}"></i>`).join('');
-    $('#seance-resume').textContent = nf === T.length ? 'Séance complète · ' + T.length + ' exercices notés' : nf + ' sur ' + T.length + ' exercices notés';
+    $('#seance-resume').textContent = '';
     if (carbEl && S.date === AUJ && nf < T.length && R?.assiette?.pre_seance) {
       carbEl.className = 'carburant-bandeau';
-      carbEl.innerHTML = `<b>Carburant pré-séance</b> · ${esc(R.assiette.pre_seance)}`;
+      carbEl.innerHTML = `<details><summary>Quoi manger avant<span class="chev-pli" aria-hidden="true"></span></summary><p>${esc(R.assiette.pre_seance)}</p></details>`;
     }
     const premier = T.find(x => !fait(x.e.rep));
-    $('#seance-action').innerHTML = premier ? `<button class="btn principal" style="margin-top:12px" id="b-go">${nf ? 'Continuer · ' + esc(premier.e.nom.replace(/^\+\s*/, '')) : 'Commencer la séance'}</button>` : `<button class="btn second" style="margin-top:12px;width:100%" id="b-go">Voir le bilan de la séance</button>`;
+    $('#seance-action').innerHTML = premier ? `<button class="btn principal" style="margin-top:12px" id="b-go">${nf ? 'On continue' : 'C\'est parti'}</button>` : `<button class="btn second" style="margin-top:12px;width:100%" id="b-go">Voir le bilan</button>`;
     $('#b-go').onclick = () => premier ? ouvrirExo(premier.i) : ouvrirBilan();
   }
   let num = 0;
@@ -641,37 +688,33 @@ function dessinerSeance() {
   $('#liste-exos').innerHTML = S.exercices.map((e, i) => {
     if (e.boxe) return '';
     const g = GRP[i], supCls = g ? (g[0] === i ? ' sup-debut' : ' sup-suite') + (g[g.length - 1] === i ? ' sup-fin' : '') : '';
-    const supLib = g && g[0] === i ? `<div class="sup-etiquette">${nomComplexe(g.length)} · enchaîne sans pause</div>` : '';
-    const vid = e.video ? ' · <span class="tag-video">🎥 vidéo</span>' : '';
+    const supLib = g && g[0] === i ? `<div class="sup-etiquette">${nomComplexe(g.length)}</div>` : '';
+    const vid = e.video ? ' · vidéo pour Lucas' : '';
     if (!String(e.set).trim()) return `<div class="ligne-exo echauf"><div class="nom">${esc(e.nom)}</div></div>`;
     num++;
-    const sousLigne = `${esc(e.set)}${e.poids ? ' × ' + esc(e.poids) + (/^\d/.test(String(e.poids).trim()) ? ' kg' : '') : ' série' + (String(e.set).trim() === '1' ? '' : 's')}`;
+    const sousCopie = `${esc(e.set)}${e.poids ? ' × ' + esc(e.poids) + (/^\d/.test(String(e.poids).trim()) ? ' kg' : '') : ' série' + (String(e.set).trim() === '1' ? '' : 's')}`;
     if (e.barre) {
-      const repCopie = e.rep && !String(e.rep).includes('?') ? `<div class="obj">copié<b>${esc(e.rep)}</b></div>` : `<div class="obj">copie<b>à venir</b></div>`;
       return `${supLib}<button class="ligne-exo copie-barree${supCls}" data-i="${i}">
         <div class="rond">${num}</div>
-        <div style="min-width:0"><div class="nom">${esc(e.nom.replace(/^\+\s*/, ''))}</div><div class="info">${sousLigne}</div></div>
-        ${repCopie}
+        <div style="min-width:0"><div class="nom">${esc(e.nom.replace(/^\+\s*/, ''))}</div><div class="info">${sousCopie}</div></div>
       </button>`;
     }
     const ok = fait(e.rep), o = objectif(e, S.nom);
-    const objCls = !ok && o ? (o.action === 'monter' ? 'monter' : o.action === 'signaler' ? 'signaler' : '') : '';
-    // Exercice commencé mais pas fini (ex. « 16,? ») : on montre les séries déjà notées, pour ne pas croire que rien n'a été pris.
     const parts = String(e.rep || '').split(/[,\/]/).filter(x => x.trim()), nOk = parts.filter(x => /\d/.test(x) && !x.includes('?')).length;
-    const objHtml = ok
-      ? `<div class="obj"><b>${esc(e.rep)}</b>reps</div>`
-      : nOk ? `<div class="obj">en cours<b>${nOk}/${parts.length} séries</b></div>`
-      : o ? `<div class="obj ${objCls}">${o.action === 'monter' ? 'monte à' : o.action === 'signaler' ? 'bloqué' : 'bats ça'}<b>${esc(o.court)}</b></div>` : '';
+    const plan = planSeries(e, o, e.avant ? lireSeries(e.avant.rep, e.avant.poids, e.set) : [], lireSeries(e.rep, e.poids, e.set).length), c1 = plan[0] || {};
+    const kgC = c1.monte ? c1.poids : String(lireSeries(e.rep, e.poids, e.set)[0]?.poids || c1.poids || ''), nS = parseInt(e.set, 10) || parts.length || 1;
+    const sousLigne = ok ? esc(parts.join(', ')) + ' reps' : nOk ? nOk + ' sur ' + parts.length + ' séries' : nS + (nS > 1 ? ' séries' : ' série') + (c1.reps ? ' de ' + c1.reps : '');
+    const objHtml = kgC && /\d/.test(kgC) ? `<div class="obj${c1.monte && !ok ? ' monter' : ''}">${c1.monte && !ok ? '<span aria-label="plus lourd">↑</span> ' : ''}${esc(kgC)}<small>kg</small></div>` : '';
     return `${supLib}<button class="ligne-exo ${ok ? 'fini' : ''}${supCls}" data-i="${i}">
       <div class="rond">${ok ? '✓' : num}</div>
-      <div style="min-width:0"><div class="nom">${esc(e.nom.replace(/^\+\s*/, ''))}</div><div class="info">${sousLigne}${vid}${statutEnvoi(S, e, ok)}</div></div>
+      <div style="min-width:0"><div class="nom">${esc(e.nom.replace(/^\+\s*/, ''))}</div><div class="info">${sousLigne}${vid}</div></div>
       ${objHtml}
     </button>`;
   }).join('');
   $$('#liste-exos .ligne-exo[data-i]').forEach(b => b.onclick = () => ouvrirExo(+b.dataset.i));
   if (!S.a_venir && T.length > 1) {
     if (lire('vacances')) return dessinerVacances(S, T);
-    $('#liste-exos').insertAdjacentHTML('beforeend', '<button type="button" class="vac-lien" id="b-vacances"><b>Mode vacances</b><span>1 série dégressive à l\'échec par exo, en supersets</span></button>');
+    $('#liste-exos').insertAdjacentHTML('beforeend', '<button type="button" class="lien-discret" id="b-vacances">Passer en mode vacances</button>');
     $('#b-vacances').onclick = () => { garder('vacances', true); dessinerSeance(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   }
 }
@@ -761,18 +804,18 @@ function paliersVacances(e) {
 }
 function dessinerVacances(S, T) {
   const P = pairesVacances(T), finie = p => p.every(i => fait(S.exercices[i].rep));
-  $('#seance-resume').textContent = 'Mode vacances · ' + P.length + ' supersets · ' + P.filter(finie).length + ' faits';
+  $('#seance-resume').textContent = '';
   const prem = P.findIndex(p => !finie(p));
-  $('#seance-action').innerHTML = `<div class="bandeau-vac"><b>Mode vacances</b><span>Par 2 en superset. Pour chaque exo : <b>1 seule série</b> à l'échec, puis tout de suite −20 %, puis encore −20 %. Repos seulement entre les supersets.</span></div>
-    <button class="btn principal" style="margin-top:12px" id="b-go">${prem < 0 ? 'Voir le bilan' : prem ? 'Continuer · superset ' + (prem + 1) : 'Commencer en mode vacances'}</button>`;
+  $('#seance-action').innerHTML = `<p class="petit">Une série par exo, à l'échec. Puis tu baisses le poids deux fois sans pause.</p>
+    <button class="btn principal" style="margin-top:12px" id="b-go">${prem < 0 ? 'Voir le bilan' : prem ? 'On continue' : 'C\'est parti'}</button>`;
   $('#b-go').onclick = () => prem < 0 ? ouvrirBilan() : ouvrirVacances(P, prem);
   $('#liste-exos').innerHTML = P.map((p, pi) => {
     const ok = finie(p);
     return `<button class="ligne-exo ${ok ? 'fini' : ''}" data-p="${pi}"><div class="rond">${ok ? '✓' : pi + 1}</div>
       <div style="min-width:0"><div class="nom">${p.map(i => esc(nomSans(S.exercices[i].nom))).join(' <span class="sup-plus">+</span> ')}</div>
       <div class="info">${p.map(i => paliersVacances(S.exercices[i]).filter(Boolean).join(' → ') || 'poids du corps').map(t => t + (/\d/.test(t) ? ' kg' : '')).join(' · ')}</div></div>
-      <div class="obj">${ok ? 'fait' : 'dégressive'}<b>${p.length} exo${p.length > 1 ? 's' : ''}</b></div></button>`;
-  }).join('') + '<button type="button" class="vac-lien" id="b-vacances"><b>Quitter le mode vacances</b><span>Revenir à la séance normale de Lucas</span></button>';
+</button>`;
+  }).join('') + '<button type="button" class="vac-lien" id="b-vacances"><b>Revenir à la séance normale</b></button>';
   $$('#liste-exos .ligne-exo[data-p]').forEach(b => b.onclick = () => ouvrirVacances(P, +b.dataset.p));
   $('#b-vacances').onclick = () => { garder('vacances', false); dessinerSeance(); };
 }
@@ -788,18 +831,17 @@ function ouvrirVacances(P, pi) {
     })
   };
   const M = EXO.membres;
-  $('#f-etape').textContent = 'Mode vacances · superset ' + (pi + 1) + ' sur ' + P.length;
+  $('#f-etape').textContent = (pi + 1) + ' sur ' + P.length;
   const demos = M.map(m => htmlDemo(m.e.nom, true)).filter(Boolean);
-  $('#f-defile').innerHTML = `${demos.length ? `<div class="demos-sup">${demos.join('')}</div>` : ''}<div class="sup-type">Superset dégressif</div>
-    <h2 class="exo-titre">${M.map(m => esc(nomSans(m.e.nom))).join(' <span class="sup-plus">+</span> ')}</h2>
-    <p class="sup-aide">${M.length > 1 ? 'Fais <b>A</b> puis enchaîne <b>B</b> sans pause. ' : ''}Chaque ligne = jusqu'à l'échec, puis baisse le poids tout de suite (pas de repos entre les paliers).</p>
+  $('#f-defile').innerHTML = `${demos.length ? `<div class="demos-sup">${demos.join('')}</div>` : ''}    <h2 class="exo-titre">${M.map(m => esc(nomSans(m.e.nom))).join(' <span class="sup-plus">+</span> ')}</h2>
+    <p class="sup-aide">À l'échec, puis tu baisses le poids sans pause${M.length > 1 ? '. A, puis B' : ''}.</p>
     <div id="f-series"></div>
     <div class="etat-envoi" id="f-etat"></div>
     ${M.map((m, mi) => `<textarea id="f-rem-${mi}" class="cache">${esc(/vacances/i.test(m.e.remarque || '') ? m.e.remarque : ('Vacances : dégressive à l\'échec' + (m.e.remarque ? ' · ' + m.e.remarque : '')))}</textarea>`).join('')}`;
   const dessiner = () => {
     $('#f-series').innerHTML = M.map((m, mi) => `<div class="sup-membre-tete" style="margin-top:14px"><span class="sup-lettre">${m.lettre}</span><b>${esc(nomSans(m.e.nom))}</b></div>
       <div class="series-tete">${teteSeries(false)}</div>` + m.series.map((x, k) => htmlSerie(x, k, { m: mi, etiquette: k ? '↓' : `<span class="sup-lettre">${m.lettre}</span>`, lib: nomSans(m.e.nom) + (k ? ', palier ' + (k + 1) : ', série'), ph: 'échec', pd: x.poids })).join('')).join('')
-      + (M.some(m => m.series.some(x => x.ok)) ? '<p class="aide-modif">Maintiens une ligne faite pour la modifier.</p>' : '');
+      + (M.some(m => m.series.some(x => x.ok)) ? '<p class="aide-modif">Appui long sur une ligne pour la corriger.</p>' : ''); majCible();
     $$('#f-series .serie').forEach(l => {
       const mi = +l.dataset.m, k = +l.dataset.k, m = M[mi];
       brancherSerie(l, m.series[k], k, {
@@ -819,7 +861,7 @@ function ouvrirVacances(P, pi) {
   majRepos();
   $('#f-repos').onclick = () => finRepos > Date.now() ? arreterRepos() : lancerRepos();
   $('#f-defile').scrollTop = 0;
-  ouvrirFeuille();
+  ouvrirFeuille(); dernierExo = { d: S.date, i: G[0], p: pi, nom: '' }; noterOuJenSuis();
 }
 $('#jour-moins').onclick = () => { jourChoisi = decaler(jourChoisi, -1); chargerSeance(jourChoisi); };
 $('#jour-plus').onclick = () => { jourChoisi = decaler(jourChoisi, 1); chargerSeance(jourChoisi); };
@@ -855,23 +897,38 @@ function glisserVers(fn) {
     setTimeout(() => { d.classList.remove('arrive'); glisse = false; }, 380);
   }, 170);
 }
-function ouvrirFeuille() { feuilleOuverte = true; $('#feuille').classList.add('ouverte'); $('#feuille-fond').classList.add('ouverte'); document.body.style.overflow = 'hidden'; }
+function ouvrirFeuille() { feuilleOuverte = true; document.body.classList.add('feuille-on'); majReposMini(); $('#feuille').classList.add('ouverte'); $('#feuille-fond').classList.add('ouverte'); document.body.style.overflow = 'hidden'; }
 function fermerFeuille() {
   if (EXO && EXO.modifie) sauverExo(EXO.i);
   arreterCameraBilan();
   arreterScanAliment();
-  feuilleOuverte = false; EXO = null;
+  feuilleOuverte = false; EXO = null; garder('ou', null);
+  document.body.classList.remove('feuille-on'); majReposMini();
   $('#feuille').classList.remove('ouverte'); $('#feuille-fond').classList.remove('ouverte');
   document.body.style.overflow = '';
   if (SEANCE && ecranActuel === 'seance') dessinerSeance();
 }
 $('#f-fermer').onclick = fermerFeuille; $('#feuille-fond').onclick = fermerFeuille;
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && feuilleOuverte) fermerFeuille(); });
+// Glisser la feuille vers le bas par son en-tête : elle suit le doigt, résiste vers le haut, et part avec l'élan du geste.
 (function () {
-  let y0 = null; const f = $('#feuille');
-  f.querySelector('.poignee').addEventListener('pointerdown', e => { y0 = e.clientY; f.style.transition = 'none'; });
-  window.addEventListener('pointermove', e => { if (y0 != null) f.style.transform = `translateY(${Math.max(0, e.clientY - y0)}px)`; });
-  window.addEventListener('pointerup', e => { if (y0 == null) return; const d = e.clientY - y0; y0 = null; f.style.transition = ''; f.style.transform = ''; if (d > 110) fermerFeuille(); });
+  const f = $('#feuille'), fond = $('#feuille-fond'); let y0 = null, pts = [], bouge = false;
+  const debut = e => { if (e.target.closest('button')) return; y0 = e.clientY; pts = [[e.timeStamp, y0]]; bouge = false; };
+  f.querySelector('.poignee').addEventListener('pointerdown', debut); f.querySelector('.haut').addEventListener('pointerdown', debut);
+  window.addEventListener('pointermove', e => {
+    if (y0 == null) return; const d = e.clientY - y0;
+    if (!bouge && Math.abs(d) < 6) return; bouge = true;
+    pts.push([e.timeStamp, e.clientY]); if (pts.length > 6) pts.shift();
+    f.style.transition = fond.style.transition = 'none';
+    f.style.transform = `translateY(${d > 0 ? d : -Math.sqrt(-d)}px)`; fond.style.opacity = String(Math.max(0, 1 - Math.max(0, d) / f.offsetHeight));
+  });
+  const fin = e => {
+    if (y0 == null) return; const d = e.clientY - y0, [t1, y1] = pts[0], v = (e.clientY - y1) / Math.max(1, e.timeStamp - t1); y0 = null;
+    if (!bouge) return; void f.offsetWidth;
+    f.style.transition = fond.style.transition = ''; f.style.transform = fond.style.opacity = '';
+    if (e.type !== 'pointercancel' && (d > f.offsetHeight * .35 || (v > .5 && d > 30))) { tactile('leger'); fermerFeuille(); }
+  };
+  window.addEventListener('pointerup', fin); window.addEventListener('pointercancel', fin);
 })();
 
 const repEnSec = t => { t = String(t || '').toLowerCase().replace(',', '.'); const mm = t.match(/(\d+)\s*(?:[:'h]|min|mn)\s*(\d{2})/); if (mm) return +mm[1] * 60 + +mm[2]; const m = t.match(/(\d+(?:\.\d+)?)\s*(?:-\s*\d+(?:\.\d+)?)?\s*(min|mn|m\b|'|s|sec)?/); if (!m) return 120; const v = parseFloat(m[1]); return /s/.test(m[2] || '') && !/min|mn/.test(m[2] || '') ? v : v * 60; };
@@ -892,9 +949,24 @@ function dessinBarre(kg) {
     g += `<rect x="${xg - w}" y="${42 - h / 2}" width="${w}" height="${h}" rx="2.5" fill="${coul[p]}" stroke="#0003"/>` + `<rect x="${xd}" y="${42 - h / 2}" width="${w}" height="${h}" rx="2.5" fill="${coul[p]}" stroke="#0003"/>`;
     xg -= w + 1.5; xd += w + 1.5;
   });
-  const parCote = disques(kg).reduce((a, b) => a + b, 0);
-  const txt = d.length ? `<b>${fr(kg, 2)} kg</b> = barre 20 + ${fr(parCote, 2)} kg / côté (${d.map(x => fr(x, 2)).join(' + ')})` : '';
+  const txt = `<b>${d.map(x => fr(x, 2)).join(' + ')}</b> de chaque côté`;
   return `<div class="barre"><svg viewBox="0 0 340 84" aria-hidden="true"><rect x="14" y="39" width="312" height="6" rx="3" fill="var(--encre-3)"/><rect x="104" y="33" width="8" height="18" rx="2" fill="var(--encre-2)"/><rect x="228" y="33" width="8" height="18" rx="2" fill="var(--encre-2)"/>${g}</svg><div class="legende">${txt}</div></div>`;
+}
+
+// Effort en un toucher (plus de clavier). Le champ caché garde la valeur envoyée dans la V2.7.
+const RESTE = { 6: 'il t\'en restait 4', 7: 'il t\'en restait 3', 8: 'il t\'en restait 2', 9: 'il t\'en restait 1', 10: 'plus une seule' };
+function htmlEffort(id, val, lettre) {
+  const v = String(val || '').trim();
+  return `<div class="effort" id="${id}-zone"><div class="effort-tete"><span>Effort${lettre ? ' ' + lettre : ''}</span><span class="effort-mot">${RESTE[v] || (v ? esc(v) : 'combien de reps restait-il ?')}</span></div>
+    <div class="effort-choix" role="group" aria-label="Effort sur 10${lettre ? ', exercice ' + lettre : ''}">${[6, 7, 8, 9, 10].map(n => `<button type="button" data-v="${n}" class="${v === String(n) ? 'actif' : ''}" aria-pressed="${v === String(n)}" aria-label="${n} sur 10, ${RESTE[n]}">${n}</button>`).join('')}</div>
+    <input type="hidden" id="${id}" value="${esc(v)}"></div>`;
+}
+function brancherEffort(id, fn) {
+  const z = $('#' + id + '-zone'), inp = $('#' + id);
+  z.querySelectorAll('button').forEach(b => b.onclick = () => {
+    inp.value = b.dataset.v; z.querySelector('.effort-mot').textContent = RESTE[b.dataset.v];
+    z.querySelectorAll('button').forEach(x => { const a = x === b; x.classList.toggle('actif', a); x.setAttribute('aria-pressed', a); }); fn();
+  });
 }
 
 function ouvrirExo(i, deverrouille = false) {
@@ -905,7 +977,7 @@ function ouvrirExo(i, deverrouille = false) {
   if (lectureSeule) {
     const suivL = T[pos + 1];
     configurerPiedFeuille('action', {
-      texte: suivL ? 'Aperçu suivant · ' + suivL.e.nom.replace(/^\+\s*/, '') : 'Fermer l\'aperçu',
+      texte: suivL ? nomSans(suivL.e.nom) : 'Fermer',
       second: true,
       action: () => suivL ? ouvrirExo(suivL.i, false) : fermerFeuille()
     });
@@ -924,51 +996,41 @@ function ouvrirExo(i, deverrouille = false) {
   const avantS = e.avant ? lireSeries(e.avant.rep, e.avant.poids, e.set) : [];
   EXO.plan = lectureSeule ? [] : planSeries(e, o, avantS, EXO.series.length);
   if (!EXO.series.some(x => x.ok)) EXO.series.forEach((x, k) => { if (EXO.plan[k]?.monte) x.poids = EXO.plan[k].poids; });
-  if (o && o.action !== 'monter' && texteCibles(EXO.plan)) o.grand = 'Bats ça : ' + texteCibles(EXO.plan);
+  if (o && o.action !== 'monter' && texteCibles(EXO.plan)) o.grand = texteCibles(EXO.plan);
   const refAvant = e.avant || (e.barre && e.rep ? { rep: e.rep, poids: e.poids } : null);
-  const av = refAvant ? `<div class="avant">${e.barre && !e.avant ? 'copié' : 'dernière fois'}<b>${esc(refAvant.rep)}</b>${esc(refAvant.poids)}${/^\d/.test(String(refAvant.poids || '').trim()) ? ' kg' : ''}</div>` : '';
-  const bats = lectureSeule ? '' : (o
-    ? `<div class="bats ${o.action}"><div><div class="t">${o.action === 'monter' ? 'Objectif du jour' : o.action === 'signaler' ? 'Objectif · à surveiller' : 'Objectif du jour'}</div><div class="v">${esc(o.grand)}</div>${o.action !== 'garder' && o.note ? `<div class="note">${esc(o.note)}</div>` : ''}</div>${av}</div>`
-    : (av ? `<div class="bats"><div><div class="t">Objectif du jour</div><div class="v">Fais mieux qu'avant</div></div>${av}</div>` : ''));
-  const avisCopie = e.barre ? `<div class="bandeau-copie" style="margin-top:10px"><b>${lectureSeule ? 'Aperçu lecture seule (texte barré)' : 'Saisie déverrouillée sur trame barrée'}</b><span>Trame copiée par Lucas (${esc(e.rep || '–')}${e.poids ? ' × ' + esc(e.poids) + ' kg' : ''}).</span></div>` : '';
+  const avantTxt = refAvant && fait(refAvant.rep) ? `Dernière fois : <b>${esc(String(refAvant.rep).replace(/,/g, ', '))}</b>${esc(libKg(refAvant.poids).replace(' × ', ' à '))}` : '';
+  const avisCopie = lectureSeule ? '<p class="petit">Lucas n\'a pas encore validé cette séance.</p>' : '';
   const kg = nombre(String(e.poids).split('/')[0]);
   const barre = kg && kg > 20 && BARRE.test(e.nom) && !PAS_BARRE.test(e.nom) ? dessinBarre(o?.action === 'monter' ? o.poids : kg) : '';
   const cibleReps = o?.reps || '';
-  $('#f-etape').textContent = 'Exercice ' + (pos + 1) + ' sur ' + T.length + (lectureSeule ? ' · aperçu copie' : '');
-  $('#f-defile').innerHTML = `${lectureSeule ? '' : htmlDemo(e.nom)}<h2 class="exo-titre">${esc(e.nom.replace(/^\+\s*/, ''))}</h2>
-    <div>${e.set ? `<span class="pastille">${esc(e.set)} série${String(e.set).trim() === '1' ? '' : 's'}</span>` : ''}${e.rpe ? `<span class="pastille">effort ${esc(e.rpe)}${/^\s*\d+([.,]\d+)?\s*$/.test(e.rpe) ? '/10' : ''}</span>` : ''}${e.repos ? `<span class="pastille">repos ${esc(e.repos)}</span>` : ''}${e.objectif ? `<span class="pastille">${esc(e.objectif)}</span>` : ''}</div>
-    ${avisCopie}${videoDemandee(S, e)}${bats}${barre}
+  EXO.ton = o ? o.action : 'garder';
+  $('#f-etape').textContent = (pos + 1) + ' sur ' + T.length;
+  $('#f-defile').innerHTML = `<div class="exo-tete">${lectureSeule ? '' : htmlDemo(e.nom)}<div class="exo-tete-txt"><h2 class="exo-titre">${esc(e.nom.replace(/^\+\s*/, ''))}</h2>
+    ${avantTxt ? `<p class="exo-avant">${avantTxt}</p>` : ''}</div></div>
+    ${avisCopie}<div class="cible" id="f-cible"></div>${barre}
     <div class="series-tete" id="f-series-tete">${teteSeries(false)}</div>
     <div id="f-series"></div>
     ${lectureSeule
-      ? `<button type="button" class="btn second mini" id="f-deverrouiller" style="width:100%;margin-top:12px">Faire la séance quand même</button>`
-      : `<button class="btn second mini ajout-serie" id="f-ajout">+ Ajouter une série</button>
-        <div class="champs-exo">
-          <div>
-            <div class="champ-entete"><label for="f-rpe">Effort /10</label><button type="button" class="aide-btn" id="f-aide-btn" aria-expanded="false" aria-controls="f-aide-effort" aria-label="Comprendre Effort sur 10">?</button></div>
-            <input id="f-rpe" inputmode="decimal" placeholder="ex. 8" value="${esc(e.rpe && !e.barre && fait(e.rep) ? e.rpe : '')}">
-          </div>
-          <div>
-            <div class="champ-entete"><label for="f-rem">Remarque</label></div>
-            <textarea id="f-rem" rows="1" placeholder="Réglage, sensations…">${esc(e.remarque)}</textarea>
-          </div>
-        </div>
-        <p class="aide-effort cache" id="f-aide-effort"><b>Effort /10</b> = combien de reps il te restait. <b>10</b> : plus une seule · <b>9</b> : encore 1 · <b>8</b> : encore 2 · <b>7</b> : encore 3.</p>
-        <div class="repere-repos">Repère : 2–3 min lourd · 60–90 s isolation</div>`}
+      ? `<button type="button" class="btn second mini" id="f-deverrouiller" style="width:100%;margin-top:12px">La faire quand même</button>`
+      : `<div id="f-fin">${htmlEffort('f-rpe', e.rpe && !e.barre && fait(e.rep) ? e.rpe : '')}</div>${videoDemandee(S, e)}
+        <details class="options"><summary>Options<span class="chev-pli" aria-hidden="true"></span></summary>
+          ${[e.repos && 'Repos ' + e.repos, e.objectif, e.rpe && !fait(e.rep) && 'Effort ' + e.rpe].filter(Boolean).length ? `<p class="petit">Consigne de Lucas : ${esc([e.objectif, e.repos && 'repos ' + e.repos, e.rpe && !fait(e.rep) && 'effort ' + e.rpe].filter(Boolean).join(', '))}</p>` : ''}
+          <div class="champ-rem"><label for="f-rem">Remarque pour Lucas</label><textarea id="f-rem" rows="1" placeholder="Réglage, sensations">${esc(e.remarque)}</textarea></div>
+          <button type="button" class="btn second mini ajout-serie" id="f-ajout">Ajouter une série</button>
+          <div id="f-plus-zone"></div>
+        </details>`}
     <div class="etat-envoi" id="f-etat"></div>`;
   brancherCopier($('#f-defile'));
   dessinerSeriesExo(cibleReps, o);
   if (lectureSeule) {
     $('#f-deverrouiller').onclick = () => faireQuandMeme(i);
   } else {
-    $('#f-aide-btn').onclick = () => {
-      const el = $('#f-aide-effort'), b = $('#f-aide-btn'), ouv = el.classList.toggle('cache') === false;
-      b.setAttribute('aria-expanded', ouv ? 'true' : 'false');
-    };
     $('#f-ajout').onclick = () => { const d = EXO.series[EXO.series.length - 1]; EXO.series.push({ rep: '?', poids: d ? d.poids : '', g: d ? d.g : 0, ok: false }); EXO.modifie = true; dessinerSeriesExo(cibleReps, o); };
-    ['#f-rpe', '#f-rem'].forEach(s => $(s).addEventListener('input', () => { EXO.modifie = true; }));
+    const noteLibre = () => { if (EXO && EXO.i === i) EXO.modifie = true; };
+    brancherEffort('f-rpe', () => { noteLibre(); sauverExo(i, true); });
+    $('#f-rem').addEventListener('input', noteLibre); $('#f-rem').addEventListener('change', () => { if (EXO && EXO.i === i) sauverExo(i, true); });
     const suiv = T[pos + 1];
-    $('#f-suivant-t').textContent = suiv ? 'Ensuite' : (S.a_venir ? 'Fin de copie' : 'Dernier exercice');
+    $('#f-suivant-t').textContent = suiv ? 'Ensuite' : 'Dernier exo';
     $('#f-suivant-n').textContent = suiv ? suiv.e.nom.replace(/^\+\s*/, '') : (S.a_venir ? 'Fermer l\'aperçu' : 'Terminer la séance');
     $('#f-suivant').onclick = () => { if (EXO && EXO.modifie) sauverExo(i); if (suiv) glisserVers(() => ouvrirExo(suiv.i)); else { fermerFeuille(); if (!S.a_venir) ouvrirBilan(); } };
     EXO.cleRepos = 'repos_' + e.nom.replace(/^\+\s*/, '').toLowerCase();
@@ -977,7 +1039,7 @@ function ouvrirExo(i, deverrouille = false) {
     $('#f-repos').onclick = () => finRepos > Date.now() ? arreterRepos() : lancerRepos();
   }
   $('#f-defile').scrollTop = 0;
-  ouvrirFeuille();
+  ouvrirFeuille(); if (!lectureSeule) { dernierExo = { d: S.date, i, nom: cle(e.nom) }; noterOuJenSuis(); }
 }
 
 // ---------- Faire quand même une séance barrée ----------
@@ -1043,22 +1105,27 @@ function htmlSerie(x, k, o) {
   // Série faite (retour Nabih 03/12) : grisée + coche verte animée, plus de bouton ✓ ; appui long = « Modifier ».
   const faite = !o.lect && x.ok && !x.edit, ro = o.lect ? 'disabled' : faite ? 'readonly tabindex="-1"' : '';
   const anim = x.anim ? ' vient' : ''; delete x.anim;
+  const pasAPas = !o.lect && !o.plus && !faite;
   return `<div class="serie ${o.plus ? 'avec-plus' : ''} ${o.lect ? 'lecture' : faite ? 'faite' + anim : x.edit ? 'edition' : ''}" data-k="${k}"${o.m != null ? ` data-m="${o.m}"` : ''}><div class="num">${o.etiquette ?? (k + 1)}</div>
-      <input class="in-rep" inputmode="numeric" enterkeyhint="done" ${ro} aria-label="Reps${o.plus ? ' propres' : ''}, ${esc(lib)}" placeholder="${esc(o.ph)}" value="${esc(c)}">
+      ${pasAPas ? `<div class="pas"><button type="button" data-p="-1" aria-label="Une rep de moins, ${esc(lib)}">−</button>` : ''}<input class="in-rep" inputmode="numeric" enterkeyhint="done" ${ro} aria-label="Reps${o.plus ? ' propres' : ''}, ${esc(lib)}" placeholder="${esc(o.ph)}" value="${esc(c)}">${pasAPas ? `<button type="button" data-p="1" aria-label="Une rep de plus, ${esc(lib)}">+</button></div>` : ''}
       ${o.plus ? `<input class="in-plus" inputmode="numeric" enterkeyhint="done" ${ro} aria-label="Reps en plus après l'échec, ${esc(lib)}" placeholder="${o.phPlus ? '+' + esc(o.phPlus) : '+'}" value="${esc(p)}">` : ''}
       <input class="in-kg" inputmode="decimal" enterkeyhint="done" ${ro} aria-label="Kilos, ${esc(lib)}" value="${esc(o.pd)}">
       ${faite ? `<span class="valide-ok" role="img" aria-label="${esc(lib)} faite. Maintiens la ligne pour la modifier"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>`
-        : `<button class="valider" ${o.lect ? 'disabled' : ''} aria-label="${x.edit ? 'Enregistrer la modification, ' : 'Valider '}${esc(lib)}">✓</button>`}</div>`;
+        : `<button class="valider" ${o.lect ? 'disabled' : ''} aria-label="${x.edit ? 'Enregistrer la modification, ' : 'Valider '}${esc(lib)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>`}</div>`;
 }
 // c = { liste, avant, marquer, redessiner, sauver, apres, kgInputs, nom }
 function brancherSerie(l, x, k, c) {
   const inR = l.querySelector('.in-rep'), inP = l.querySelector('.in-plus'), inK = l.querySelector('.in-kg');
   const compo = () => { const r = inR.value.trim().replace(/\s/g, ''), p = inP ? inP.value.replace(/\D/g, '') : ''; return r ? r + (p && +p ? '+' + p : '') : '?'; };
-  inR.addEventListener('input', () => { x.rep = compo(); c.marquer(); });
+  inR.addEventListener('input', () => { x.rep = compo(); c.marquer(); majCible(); });
   inP?.addEventListener('input', () => { if (inR.value.trim()) x.rep = compo(); c.marquer(); });
   inK.addEventListener('input', ev => {
     // Retour Nabih 08/12 : changer le poids d'une série ne touche plus les autres séries (avant : recopié sur les suivantes).
-    x.poids = ev.target.value.trim().replace('.', ','); c.marquer();
+    x.poids = ev.target.value.trim().replace('.', ','); c.marquer(); majCible();
+  });
+  l.querySelectorAll('.pas button').forEach(b => b.onclick = () => {
+    const base = repsDe(inR.value) ?? repsDe(inR.placeholder);
+    inR.value = base == null ? 1 : Math.max(0, base + (inR.value || /^\d/.test(inR.placeholder) ? +b.dataset.p : 0)); inR.dispatchEvent(new Event('input'));
   });
   if (!x.edit) appuiLong(l, () => menuModifier(l, x, k, c));
   if (x.ok && !x.edit) return;
@@ -1066,12 +1133,11 @@ function brancherSerie(l, x, k, c) {
     if (x.edit) {
       if (!inR.value.trim()) { inR.focus(); toast('Note le nombre de reps'); return; }
       x.rep = compo(); x.poids = (inK.value.trim() || x.poids).replace('.', ','); x.edit = false; x.anim = true; c.marquer();
-      c.redessiner(); c.sauver(); toast((c.nom ? c.nom + ' ' : 'Série ') + (k + 1) + ' modifiée : ' + x.rep + ' × ' + x.poids + ' kg'); vibrer(15); return;
+      c.redessiner(); c.sauver(); toast((c.nom ? c.nom + ' ' : 'Série ') + (k + 1) + ' modifiée : ' + x.rep + libKg(x.poids)); vibrer(15); return;
     }
     if (!inR.value.trim()) {
       if (!/^\d/.test(inR.placeholder)) { inR.focus(); toast('Note le nombre de reps'); return; }
-      inR.value = inR.placeholder; x.rep = compo(); c.marquer(); l.classList.add('pre');
-      toast('Tu as fait ' + inR.placeholder + ' reps ? Touche ✓ encore pour valider.'); return;
+      inR.value = inR.placeholder;
     }
     x.rep = compo(); x.poids = (inK.value.trim() || x.poids).replace('.', ','); x.ok = true; x.anim = true; c.marquer();
     const av = c.avant[k] && fait(c.avant[k].rep) ? c.avant[k] : null;
@@ -1079,8 +1145,8 @@ function brancherSerie(l, x, k, c) {
     c.redessiner();
     const defaire = () => { x.ok = false; x.rep = '?'; c.marquer(); arreterRepos(); c.redessiner(); c.sauver(); };
     const quoi = (c.nom ? c.nom + ' ' : 'Série ') + (k + 1);
-    if (record) { c.ligne?.(k)?.classList.add('record'); toast('Record : ' + x.rep + ' × ' + x.poids + ' kg', defaire); vibrer([30, 40, 30]); }
-    else { toast(quoi + ' notée : ' + x.rep + ' × ' + x.poids + ' kg', defaire); vibrer(20); }
+    if (record) { c.ligne?.(k)?.classList.add('record'); toast('Mieux qu\'avant. ' + x.rep + libKg(x.poids), defaire); vibrer([30, 40, 30]); }
+    else { toast(phrase('serie', quoi + x.rep + SEANCE.date) + '. ' + x.rep + libKg(x.poids), defaire); vibrer(20); }
     c.sauver();
     c.apres(k);
   };
@@ -1090,7 +1156,7 @@ function brancherSerie(l, x, k, c) {
 function appuiLong(el, fn) {
   let t = null, x0 = 0, y0 = 0;
   const stop = () => { clearTimeout(t); t = null; el.classList.remove('appui'); };
-  el.addEventListener('pointerdown', ev => { x0 = ev.clientX; y0 = ev.clientY; el.classList.add('appui'); t = setTimeout(() => { stop(); vibrer(12); fn(); }, 450); });
+  el.addEventListener('pointerdown', ev => { if (ev.target.closest('.pas button,.modif-pastille')) return; x0 = ev.clientX; y0 = ev.clientY; el.classList.add('appui'); t = setTimeout(() => { stop(); vibrer(12); fn(); }, 450); });
   el.addEventListener('pointermove', ev => { if (t && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 10) stop(); });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(n => el.addEventListener(n, stop));
   el.addEventListener('contextmenu', ev => ev.preventDefault());
@@ -1129,8 +1195,8 @@ function basculerPlus(e, redessiner) {
   const v = !aPlus(e); garder('plus_' + cle(e.nom), v); if (!v) garder(clePart(e), {}); redessiner();
   toast(v ? 'Colonne « + après » ajoutée : reps propres, puis reps en plus après l\'échec' : 'Colonne « + après » retirée');
 }
-const lienPlus = plus => (plus ? `<p class="aide-plus"><b>Propres</b> : reps avec une technique propre, elles seules comptent pour tes objectifs. <b>+ après</b> : reps de triche ou partielles faites après l'échec, quand Lucas l'autorise (« Echec + 4 »). Écrit « 10+4 » dans la V2.7.</p>` : '')
-  + `<button type="button" class="lien lien-plus" id="f-plus-bascule">${plus ? 'Retirer la colonne « + après »' : '+ Reps en plus après l\'échec (ex. 10+4)'}</button>`;
+const lienPlus = plus => (plus ? `` : '')
+  + `<button type="button" class="lien lien-plus" id="f-plus-bascule">${plus ? 'Retirer la colonne « + après »' : 'Ajouter des reps après l\'échec'}</button>`;
 
 // v2.6 : démonstration animée en boucle (le personnage de Naab fait l'exercice). Fichiers dans img/demos/.
 const DEMOS = [
@@ -1191,9 +1257,8 @@ function videoDemandee(S, e) {
   if (!e.video) return '';
   const legende = `${nomSans(e.nom)} · ${nomCourt(S.nom) || S.nom} · ${court(S.date)}`;
   const envoyee = lire('video_' + S.date + '_' + e.ligne);
-  return `<div class="bandeau-video"><b>🎥 Lucas veut une vidéo de cet exercice${envoyee ? ' · envoyée ✓' : ''}</b>
-    <span>Filme une série de profil : la vidéo part dans ta conversation Instagram avec Lucas.</span>
-    <label class="btn second mini btn-video" data-video-legende="${esc(legende)}" data-video-cle="${esc(S.date + '_' + e.ligne)}">Filmer et envoyer à Lucas<input type="file" accept="video/*" hidden></label></div>`;
+  return `<div class="bandeau-video"><b>${envoyee ? 'Vidéo envoyée à Lucas' : 'Lucas veut une vidéo, de profil'}</b>
+    <label class="btn second mini btn-video" data-video-legende="${esc(legende)}" data-video-cle="${esc(S.date + '_' + e.ligne)}">Filmer<input type="file" accept="video/*" hidden></label></div>`;
 }
 function brancherCopier(racine) {
   racine.querySelectorAll('[data-copier]').forEach(b => b.onclick = async () => {
@@ -1219,6 +1284,23 @@ function brancherCopier(racine) {
   });
 }
 
+const AIDE_SERIE = '<p class="aide-modif">Appui long sur une série : corriger ou ajouter des partielles.</p>';
+// En haut, en énorme : ce qu'il faut soulever MAINTENANT. Une seule ligne de série est active, les autres s'effacent.
+function majCible() {
+  if (!EXO) return;
+  const lignes = $$('#f-series .serie'), cour = lignes.find(l => !l.classList.contains('faite'));
+  lignes.forEach(l => { l.classList.toggle('courante', l === cour); l.classList.toggle('apres', l !== cour && !l.classList.contains('faite')); });
+  $('#f-pied').classList.toggle('tout-fait', !cour); $('#f-fin')?.classList.toggle('cache', !!cour);
+  const z = $('#f-cible'); if (!z) return;
+  const m = EXO.membres && cour ? EXO.membres[+cour.dataset.m] : null, k = cour ? +cour.dataset.k : -1;
+  if (!cour) { z.innerHTML = `<div class="cible-gros fini">Exo plié</div>`; return; }
+  const kg = cour.querySelector('.in-kg').value.trim(), reps = cour.querySelector('.in-rep').value || cour.querySelector('.in-rep').placeholder, p = (m ? m.plan : EXO.plan)?.[k];
+  const ton = p?.monte ? 'monter' : p?.plusLourd ? 'lourd' : (m ? m.o?.action : EXO.ton) === 'signaler' ? 'signaler' : 'garder';
+  const nombreKg = /^\d/.test(kg);
+  z.innerHTML = `${m ? `<div class="cible-nom"><span class="sup-lettre">${m.lettre}</span>${esc(nomSans(m.e.nom))}</div>` : ''}
+    <div class="cible-gros">${nombreKg ? `<span>${esc(kg)}<small>kg</small></span><i>×</i>` : ''}<span>${esc(reps || '?')}${nombreKg ? '' : '<small>reps</small>'}</span></div>
+    ${p?.reps ? `<p class="cible-ton">${esc(phrase(ton, SEANCE.date + (m ? m.e.nom : SEANCE.exercices[EXO.i].nom)))}</p>` : ''}`;
+}
 function dessinerSeriesExo(cibleReps, o) {
   const e = SEANCE.exercices[EXO.i];
   const lect = !!EXO.lectureSeule, plus = !lect && aPlus(e);
@@ -1228,8 +1310,9 @@ function dessinerSeriesExo(cibleReps, o) {
   $('#f-series').innerHTML = EXO.series.map((x, k) => htmlSerie(x, k, {
     lect, plus, prePlus: lirePart(e)[k], ph: EXO.plan?.[k]?.reps || cibleReps || repsDe(avant[k]?.rep) || '', phPlus: separerPlus(avant[k]?.rep)[1],
     pd: x.poids || (o?.action === 'monter' ? fr(o.poids, 2) : '')
-  })).join('') + (lect ? '' : '<p class="aide-modif">Maintiens une série pour la modifier ou ajouter des reps partielles (+1, +2…).</p>' + lienPlus(plus));
+  })).join('');
   if (lect) return;
+  $('#f-plus-zone').innerHTML = AIDE_SERIE + lienPlus(plus); majCible();
   const redessiner = () => dessinerSeriesExo(cibleReps, o);
   $('#f-plus-bascule').onclick = () => basculerPlus(e, redessiner);
   $$('#f-series .serie').forEach(l => {
@@ -1255,41 +1338,32 @@ function ouvrirSuperset(G, T) {
       const series = lireSeries(e.rep, e.poids, e.set).map(x => ({ ...x, ok: fait(x.rep) }));
       const avS = e.avant ? lireSeries(e.avant.rep, e.avant.poids, e.set) : [], plan = planSeries(e, o, avS, series.length);
       if (!series.some(x => x.ok)) series.forEach((x, k) => { if (plan[k]?.monte) x.poids = plan[k].poids; });
-      if (o && o.action !== 'monter' && texteCibles(plan)) o.grand = 'Bats ça : ' + texteCibles(plan);
+      if (o && o.action !== 'monter' && texteCibles(plan)) o.grand = texteCibles(plan);
       return { i, e, o, plan, series, modifie: false, lettre: lettres[mi] || String(mi + 1), avant: e.avant ? lireSeries(e.avant.rep, e.avant.poids, e.set) : [] };
     })
   };
   const M = EXO.membres, dernier = M[M.length - 1].e, type = nomComplexe(G.length);
   const tours = Math.max(...M.map(m => m.series.length));
-  $('#f-etape').textContent = `Exercices ${posD + 1} et ${posF + 1} sur ${T.length} · ${type.toLowerCase()}`;
+  $('#f-etape').textContent = `${type} · ${posF + 1} sur ${T.length}`;
   const demos = M.map(m => htmlDemo(m.e.nom, true)).filter(Boolean);
-  $('#f-defile').innerHTML = `${demos.length ? `<div class="demos-sup">${demos.join('')}</div>` : ''}<div class="sup-type">${type}</div>
-    <h2 class="exo-titre">${M.map(m => esc(nomSans(m.e.nom))).join(' <span class="sup-plus">+</span> ')}</h2>
-    <p class="sup-aide">Enchaîne ${M.map(m => '<b>' + m.lettre + '</b>').join(' puis ')} sans pause, puis repos${dernier.repos && !RE_COMPLEXE.test(dernier.repos) ? ' ' + esc(dernier.repos) : ''}. ${tours} tour${tours > 1 ? 's' : ''}.</p>
-    ${M.map((m, mi) => {
-      const av = m.e.avant ? `<span class="sup-avant">dernière fois <b>${esc(m.e.avant.rep)}</b> ${esc(m.e.avant.poids)}${/^\d/.test(String(m.e.avant.poids || '').trim()) ? ' kg' : ''}</span>` : '';
-      return `<div class="sup-membre"><div class="sup-membre-tete"><span class="sup-lettre">${m.lettre}</span><b>${esc(nomSans(m.e.nom))}</b></div>
-        <div>${m.e.set ? `<span class="pastille">${esc(m.e.set)} série${String(m.e.set).trim() === '1' ? '' : 's'}</span>` : ''}${m.e.rpe && !fait(m.e.rep) ? `<span class="pastille">effort ${esc(m.e.rpe)}${/^\s*\d+([.,]\d+)?\s*$/.test(m.e.rpe) ? '/10' : ''}</span>` : ''}${m.o ? `<span class="pastille ${m.o.action === 'monter' ? 'monter' : m.o.action === 'signaler' ? 'signaler' : ''}">${esc(m.o.grand)}</span>` : ''}</div>
-        ${av}${videoDemandee(S, m.e)}</div>`;
-    }).join('')}
+  $('#f-defile').innerHTML = `${demos.length ? `<div class="demos-sup">${demos.join('')}</div>` : ''}<div class="cible" id="f-cible"></div>
     <div class="series-tete" id="f-series-tete"></div>
     <div id="f-series"></div>
-    <div class="champs-exo sup-champs">${M.map((m, mi) => `
+    <div id="f-fin">${M.map((m, mi) => htmlEffort('f-rpe-' + mi, m.e.rpe && fait(m.e.rep) ? m.e.rpe : '', m.lettre)).join('')}</div>${M.map(m => videoDemandee(S, m.e)).join('')}
+    <details class="options"><summary>Options<span class="chev-pli" aria-hidden="true"></span></summary>
+    ${M.map(m => m.e.avant ? `<p class="petit">${m.lettre}, dernière fois : <b>${esc(m.e.avant.rep)}</b>${esc(libKg(m.e.avant.poids).replace(' × ', ' à '))}</p>` : '').join('')}
+    <div class="sup-champs">${M.map((m, mi) => `
       <div>
-        <div class="champ-entete"><label for="f-rpe-${mi}">Effort ${m.lettre} /10</label></div>
-        <input id="f-rpe-${mi}" inputmode="decimal" placeholder="ex. 8" value="${esc(m.e.rpe && fait(m.e.rep) ? m.e.rpe : '')}">
-      </div>
-      <div>
-        <div class="champ-entete"><label for="f-rem-${mi}">Remarque ${m.lettre}</label></div>
-        <textarea id="f-rem-${mi}" rows="1" placeholder="Réglage, sensations…">${esc(m.e.remarque)}</textarea>
+        <div class="champ-rem"><label for="f-rem-${mi}">Remarque ${m.lettre}</label><textarea id="f-rem-${mi}" rows="1" placeholder="Réglage, sensations">${esc(m.e.remarque)}</textarea></div>
       </div>`).join('')}
-    </div>
+    </div><div id="f-plus-zone"></div></details>
     <div class="etat-envoi" id="f-etat"></div>`;
   brancherCopier($('#f-defile'));
-  M.forEach((m, mi) => ['#f-rpe-' + mi, '#f-rem-' + mi].forEach(s => $(s).addEventListener('input', () => { m.modifie = true; EXO.modifie = true; })));
+  const X = EXO, noter = (m, tout) => () => { if (EXO !== X) return; m.modifie = true; X.modifie = true; if (tout) sauverExo(X.i, true); };
+  M.forEach((m, mi) => { brancherEffort('f-rpe-' + mi, noter(m, true)); $('#f-rem-' + mi).addEventListener('input', noter(m)); $('#f-rem-' + mi).addEventListener('change', noter(m, true)); });
   dessinerSeriesSuperset();
   const suiv = T[posF + 1];
-  $('#f-suivant-t').textContent = suiv ? 'Ensuite' : 'Dernier exercice';
+  $('#f-suivant-t').textContent = suiv ? 'Ensuite' : 'Dernier exo';
   $('#f-suivant-n').textContent = suiv ? nomSans(suiv.e.nom) : 'Terminer la séance';
   $('#f-suivant').onclick = () => { if (EXO && EXO.modifie) sauverExo(EXO.i); if (suiv) glisserVers(() => ouvrirExo(suiv.i)); else { fermerFeuille(); ouvrirBilan(); } };
   EXO.cleRepos = 'repos_' + nomSans(dernier.nom).toLowerCase();
@@ -1297,7 +1371,7 @@ function ouvrirSuperset(G, T) {
   majRepos();
   $('#f-repos').onclick = () => finRepos > Date.now() ? arreterRepos() : lancerRepos();
   $('#f-defile').scrollTop = 0;
-  ouvrirFeuille();
+  ouvrirFeuille(); dernierExo = { d: S.date, i: G[0], nom: cle(S.exercices[G[0]].nom) }; noterOuJenSuis();
 }
 function dessinerSeriesSuperset() {
   const M = EXO.membres, tours = Math.max(...M.map(m => m.series.length));
@@ -1306,7 +1380,7 @@ function dessinerSeriesSuperset() {
   let h = '';
   for (let t = 0; t < tours; t++) {
     const fini = M.every(m => !m.series[t] || m.series[t].ok);
-    h += `<div class="tour-titre ${fini ? 'fini' : ''}">Tour ${t + 1}${fini ? ' ✓' : ''}</div>`;
+    h += `<div class="tour-titre ${fini ? 'fini' : ''}">Tour ${t + 1}</div>`;
     M.forEach((m, mi) => {
       const x = m.series[t]; if (!x) return;
       h += htmlSerie(x, t, {
@@ -1316,7 +1390,7 @@ function dessinerSeriesSuperset() {
       });
     });
   }
-  $('#f-series').innerHTML = h + '<p class="aide-modif">Maintiens une série pour la modifier ou ajouter des reps partielles (+1, +2…).</p>' + lienPlus(plus);
+  $('#f-series').innerHTML = h; $('#f-plus-zone').innerHTML = AIDE_SERIE + lienPlus(plus); majCible();
   $('#f-plus-bascule').onclick = () => { const v = !plus; M.forEach(m => { garder('plus_' + cle(m.e.nom), v); if (!v) garder(clePart(m.e), {}); }); dessinerSeriesSuperset(); toast(v ? 'Colonne « + après » ajoutée' : 'Colonne « + après » retirée'); };
   $$('#f-series .serie').forEach(l => {
     const mi = +l.dataset.m, t = +l.dataset.k, m = M[mi];
@@ -1328,55 +1402,51 @@ function dessinerSeriesSuperset() {
       apres: k => {
         const reste = M.findIndex((y, j) => y.series[k] && !y.series[k].ok);
         if (reste < 0) {
-          if (M.some(y => y.series.some(s => !s.ok))) { lancerRepos(); toast('Tour ' + (k + 1) + ' fini : repos'); }
+          if (M.some(y => y.series.some(s => !s.ok))) { lancerRepos();  }
           return;
         }
         arreterRepos();
         const inp = $(`#f-series .serie[data-m="${reste}"][data-k="${k}"] .in-rep`);
-        if (inp) { inp.scrollIntoView({ block: 'center', behavior: 'smooth' }); toast('Enchaîne : ' + M[reste].lettre + ' · ' + nomSans(M[reste].e.nom)); }
+        if (inp) { inp.scrollIntoView({ block: 'center', behavior: 'smooth' }); toast('Enchaîne : ' + nomSans(M[reste].e.nom)); }
       }
     });
   });
 }
 
-async function sauverExo(i, silencieux) {
-  if (EXO && EXO.sup && EXO.sup.includes(i)) {
-    const M = EXO.membres;
-    for (let mi = 0; mi < M.length; mi++) {
-      const m = M[mi]; if (!m.modifie) continue;
-      await envoyerExo(m.i, m, m.series, $('#f-rpe-' + mi)?.value.trim() || '', $('#f-rem-' + mi)?.value ?? m.e.remarque ?? '', true);
-    }
-    if (EXO) EXO.modifie = EXO.membres.some(m => m.modifie);
-    if (!silencieux) dessinerAccueil();
-    return;
-  }
-  const ex = EXO && EXO.i === i ? EXO : null;
-  if (!ex || !ex.modifie) return;
-  await envoyerExo(i, ex, ex.series, $('#f-rpe')?.value.trim() || '', $('#f-rem')?.value || '', silencieux);
+// Tout est lu dans la page AVANT le premier envoi : passer vite à l'exercice suivant ne mélange plus les champs.
+function sauverExo(i, silencieux) {
+  const ex = EXO && (EXO.sup ? EXO.sup.includes(i) : EXO.i === i) ? EXO : null;
+  if (!ex) return Promise.resolve();
+  const envois = ex.sup
+    ? ex.membres.map((m, mi) => m.modifie && [m.i, m, m.series, $('#f-rpe-' + mi)?.value.trim() || '', $('#f-rem-' + mi)?.value ?? m.e.remarque ?? '']).filter(Boolean)
+    : ex.modifie ? [[i, ex, ex.series, $('#f-rpe')?.value.trim() || '', $('#f-rem')?.value ?? '']] : [];
+  const p = envois.map(a => envoyerExo(...a));
+  ex.modifie = false;
+  if (!silencieux) dessinerAccueil();
+  return Promise.all(p);
 }
-async function envoyerExo(i, ex, seriesSrc, rpe, rem, silencieux) {
+async function envoyerExo(i, ex, seriesSrc, rpe, rem) {
   const S = SEANCE, e = S.exercices[i];
   const series = seriesSrc.map(x => ({ rep: x.ok ? x.rep : '?', poids: x.poids, g: x.g }));
   const { rep, poids } = ecrireSeries(series, e.poids);
   const envoi = { date: S.date, ligne: e.ligne, nom: e.nom, rep, poids, remarque: rem };
   if (rpe) envoi.rpe = rpe;
-  if (rep === e.rep && poids === e.poids && rem === (e.remarque || '') && (!rpe || rpe === e.rpe)) { ex.modifie = false; return; }
+  ex.modifie = false;
+  if (rep === e.rep && poids === e.poids && rem === (e.remarque || '') && (!rpe || rpe === e.rpe)) return;
   if (e.barre || S.a_venir) garder('noteBarre_' + S.date + '_' + e.ligne, 1);
   Object.assign(e, { rep, poids, remarque: rem }); if (rpe) e.rpe = rpe; if (series.some(x => x.rep !== '?')) e.barre = false;
-  garder('seance_' + S.date, S); ex.modifie = false; memoriserMesSeries(S.date, e, envoi);
-  const ici = () => EXO && (EXO.i === i || (EXO.sup && EXO.sup.includes(i)));
-  const etat = $('#f-etat'); if (etat) { etat.className = 'etat-envoi'; etat.textContent = 'Enregistrement…'; }
-  clearTimeout(sauveMinuteur);
-  try {
-    const r = await appel('ecrire', envoi);
-    if (r.exercice) Object.assign(e, r.exercice);
-    garder('seance_' + S.date, S);
-    if ($('#f-etat') && ici()) { $('#f-etat').className = 'etat-envoi ok'; $('#f-etat').textContent = DEMO ? '✓ Gardé en mode exemple' : '✓ Écrit dans la V2.7'; sauveMinuteur = setTimeout(() => { if ($('#f-etat')) $('#f-etat').textContent = ''; }, 2500); }
-  } catch (err) {
-    if (/refuse|introuvable|change|reconnue|branché/.test(err.message)) { if ($('#f-etat')) { $('#f-etat').className = 'etat-envoi err'; $('#f-etat').textContent = err.message; } }
-    else { const f = file().filter(x => !(x.date === envoi.date && x.ligne === envoi.ligne)); f.push(envoi); ecrireFile(f); if ($('#f-etat')) { $('#f-etat').className = 'etat-envoi err'; $('#f-etat').textContent = 'Hors ligne : gardé dans le téléphone.'; } }
-  }
-  if (!silencieux) dessinerAccueil();
+  garder('seance_' + S.date, S); memoriserMesSeries(S.date, e, envoi); noterOuJenSuis();
+  const ici = () => $('#f-etat') && EXO && (EXO.i === i || (EXO.sup && EXO.sup.includes(i)));
+  const dire = (cls, t) => { if (!ici()) return; $('#f-etat').className = 'etat-envoi ' + cls; $('#f-etat').textContent = t; };
+  clearTimeout(sauveMinuteur); dire('', 'Enregistrement…');
+  const res = await mettreEnFile(envoi);
+  if (res.ok) {
+    // La réponse va dans la séance affichée maintenant (elle a pu être relue entre-temps), sauf si une série plus récente attend.
+    const cur = SEANCE && SEANCE.date === S.date ? SEANCE : lire('seance_' + S.date) || S, e2 = cur.exercices.find(y => y.ligne === envoi.ligne && cle(y.nom) === cle(envoi.nom));
+    if (e2 && res.r?.exercice && !file().some(y => y.date === envoi.date && y.ligne === envoi.ligne)) { Object.assign(e2, res.r.exercice); garder('seance_' + S.date, cur); }
+    dire('ok', DEMO ? 'Gardé en mode exemple' : 'Écrit dans la V2.7'); sauveMinuteur = setTimeout(() => dire('', ''), 2500);
+  } else if (res.attente) dire('', 'Gardé dans le téléphone, partira au retour du réseau');
+  else if (res.refus) dire('err', res.refus);
 }
 
 let audio = null;
@@ -1407,7 +1477,8 @@ function infosReposIle(dureeSec) {
   const proch = Math.min(total, faites + 1);
   const o = e ? objectif(e, S?.nom) : null;
   const pd = liste[proch - 1]?.poids || e?.poids || '';
-  const cible = o?.court ? (o.action === 'monter' ? 'Monte à ' + o.court : 'Objectif ' + o.court) : (pd ? pd + (/^\d/.test(String(pd).trim()) ? ' kg' : '') : '');
+  const rp = EXO?.plan?.[proch - 1]?.reps || o?.reps || '';
+  const cible = pd && /^\d/.test(String(pd).trim()) ? pd + ' kg' + (rp ? ' × ' + rp : '') : rp ? rp + ' reps' : '';
   return {
     seance,
     exercice: e ? nomSans(e.nom) : seance,
@@ -1425,13 +1496,14 @@ function lancerRepos() {
   try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) { }
   const d = EXO?.repos || 120;
   finRepos = Date.now() + d * 1000;
+  dureeRepos = d; garder('repos', { fin: finRepos, duree: d });
   clearInterval(minuteur); minuteur = setInterval(majRepos, 250); majRepos();
   envoyerIle(Object.assign({ cmd: 'start' }, infosReposIle(d)));
 }
 function ajusterRepos(d) {
-  if (!EXO) return;
+  if (!EXO && !(finRepos > Date.now())) return;
   if (finRepos > Date.now()) {
-    finRepos = Math.max(Date.now() + 5000, finRepos + d * 1000);
+    finRepos = Math.max(Date.now() + 5000, finRepos + d * 1000); dureeRepos = Math.max(dureeRepos, (finRepos - Date.now()) / 1000); garder('repos', { fin: finRepos, duree: dureeRepos });
     majRepos();
     envoyerIle({ cmd: 'adjust', delta: d, finMs: finRepos });
     return;
@@ -1441,7 +1513,7 @@ function ajusterRepos(d) {
 }
 $$('#f-ajuste .aj-btn').forEach(b => b.onclick = () => ajusterRepos(+b.dataset.d));
 function arreterRepos(depuisIle) {
-  finRepos = 0; clearInterval(minuteur); majRepos();
+  finRepos = 0; clearInterval(minuteur); garder('repos', null); majRepos();
   if (!depuisIle) envoyerIle({ cmd: 'stop' });
 }
 window.naabDepuisIle = function (etat) {
@@ -1449,14 +1521,50 @@ window.naabDepuisIle = function (etat) {
     if (finRepos) arreterRepos(true);
     return;
   }
-  finRepos = etat.finMs;
+  finRepos = etat.finMs; dureeRepos = Math.max(dureeRepos, (finRepos - Date.now()) / 1000);
   clearInterval(minuteur); minuteur = setInterval(majRepos, 250); majRepos();
 };
+let dureeRepos = 120;
+const mmss = s => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
 function majRepos() {
   const b = $('#f-repos'), v = $('#f-repos-v'), reste = Math.ceil((finRepos - Date.now()) / 1000);
-  if (finRepos && reste <= 0) { arreterRepos(); vibrer([200, 100, 200]); bip(); toast('Repos fini : série suivante'); return; }
-  if (finRepos) { b.classList.add('actif'); b.querySelector('span').textContent = 'repos · stop'; v.textContent = Math.floor(reste / 60) + ':' + String(reste % 60).padStart(2, '0'); }
-  else { b.classList.remove('actif'); b.querySelector('span').textContent = 'repos'; const s = EXO?.repos || 120; v.textContent = Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0'); }
+  if (finRepos && reste <= 0) {
+    arreterRepos();
+    if (reste > -10) { vibrer([200, 100, 200]); bip(); toast(phrase('repos', Date.now())); }
+    return;
+  }
+  const actif = !!finRepos, g = $('#f-ajuste');
+  b.classList.toggle('actif', actif); $('#f-pied').classList.toggle('en-repos', actif); g.classList.toggle('actif', actif);
+  g.style.setProperty('--reste', actif ? Math.min(1, reste / dureeRepos).toFixed(3) : 0);
+  b.querySelector('span').textContent = actif ? 'Arrêter' : 'Repos'; v.textContent = mmss(actif ? reste : EXO?.repos || 120);
+  b.setAttribute('aria-label', actif ? 'Arrêter le repos' : 'Lancer le repos');
+  majReposMini();
+}
+// Feuille fermée pendant le repos : le chrono reste visible au-dessus des onglets, un toucher ramène à l'exercice.
+let dernierExo = null;
+function majReposMini() {
+  const m = $('#repos-mini'); if (!m) return;
+  const vu = finRepos > Date.now() && !feuilleOuverte && ONGLETS.includes(ecranActuel);
+  m.classList.toggle('visible', vu); document.body.classList.toggle('repos-on', vu); m.tabIndex = vu ? 0 : -1; m.setAttribute('aria-hidden', !vu);
+  if (vu) $('#repos-mini-v').textContent = mmss(Math.ceil((finRepos - Date.now()) / 1000));
+}
+function noterOuJenSuis() { if (dernierExo && feuilleOuverte) garder('ou', Object.assign({}, dernierExo, { t: Date.now() })); }
+function rouvrirExo(ou) {
+  if (!ou) return false;
+  jourChoisi = ou.d; aller('seance');
+  if (!SEANCE || SEANCE.date !== ou.d || !SEANCE.trouve) return false;
+  if (ou.p != null) { const P = pairesVacances(travailDe(SEANCE)); if (!P[ou.p]) return false; ouvrirVacances(P, ou.p); }
+  else { const e = SEANCE.exercices[ou.i]; if (!e || e.barre || cle(e.nom) !== ou.nom) return false; ouvrirExo(ou.i); }
+  return true;
+}
+$('#repos-mini').onclick = () => { tactile('leger'); if (!rouvrirExo(dernierExo)) aller('seance'); };
+// L'iPhone peut fermer l'appli en pleine séance (appel, musique, mémoire) : on rouvre au même exercice, chrono compris.
+function reprendreOuJenEtais() {
+  try {
+    const rp = lire('repos'); if (rp && rp.fin > Date.now()) { finRepos = rp.fin; dureeRepos = rp.duree || 120; clearInterval(minuteur); minuteur = setInterval(majRepos, 250); }
+    const ou = lire('ou'); if (ou && ou.d === AUJ && Date.now() - ou.t < 45 * 60e3 && !PARAMS.has('ecran')) { dernierExo = ou; rouvrirExo(ou); }
+    majRepos();
+  } catch (e) { garder('ou', null); }
 }
 
 // ---------- Bilan de la séance ----------
@@ -1491,13 +1599,12 @@ function ouvrirBilan() {
   });
   EXO = null;
   $('#f-etape').textContent = nomCourt(S.nom);
-  $('#f-defile').innerHTML = `<div class="bravo"><img class="perso-fin" src="img/perso-detoure.png" alt=""><h2>Séance <span class="surligne">validée</span></h2>
-    <p class="petit">${esc(joli(S.date))} · ${DEMO ? 'mode exemple' : 'écrite dans ta V2.7'}</p></div>
-    <div class="chiffres3"><div><b>${records.length}</b><span>record${records.length > 1 ? 's' : ''}</span></div><div><b>${series}</b><span>séries</span></div><div><b>${ent(tonnage)}</b><span>kg soulevés</span></div></div>
-    ${comp.length ? `<div class="carte"><h3>Comparé à la semaine dernière</h3><div class="liste">${comp.map(c => `<div class="l"><span>${esc(c.nom)}</span><span class="d ${c.cls}">${esc(c.d)}</span></div>`).join('')}</div></div>` : ''}`;
+  $('#f-defile').innerHTML = `<div class="bravo"><img class="perso-fin" src="img/perso-detoure.png" alt=""><h2>${phrase('seance', S.date)}</h2></div>
+    <div class="chiffres3"><div><b>${records.length}</b><span>exo${records.length > 1 ? 's' : ''} en progrès</span></div><div><b>${series}</b><span>séries</span></div><div><b>${ent(tonnage)}</b><span>kg soulevés</span></div></div>
+    ${comp.length ? `<div class="carte"><h3>Par rapport à la dernière fois</h3><div class="liste">${comp.map(c => `<div class="l"><span>${esc(c.nom)}</span><span class="d ${c.cls}">${esc(c.d)}</span></div>`).join('')}</div></div>` : ''}`;
   const proch = (A?.semaine || []).find(x => x.date > S.date && x.etat !== 'repos' && x.etat !== 'barre');
   if (proch) $('#f-defile').insertAdjacentHTML('beforeend', `<p class="petit" style="text-align:center;margin:14px 0 8px">Prochaine séance : <b>${esc(nomCourt(proch.nom))}</b>, ${JOURS[deIso(proch.date).getDay()]}.</p>`);
-  configurerPiedFeuille('action', { texte: 'Retour à aujourd\'hui', action: () => { fermerFeuille(); aller('accueil'); } });
+  configurerPiedFeuille('action', { texte: 'Terminé', action: () => { fermerFeuille(); aller('accueil'); } });
   ouvrirFeuille();
   if (records.length) vibrer([30, 50, 30, 50, 60]);
 }
@@ -1591,10 +1698,7 @@ function dessinerRappelBilan() {
   if (!ech || ech.statut === 'ok') { el.classList.add('cache'); el.innerHTML = ''; return; }
   const retard = ech.jours_restants <= 0;
   el.classList.remove('cache');
-  el.innerHTML = `<button type="button" class="rappel-bilan" id="b-rappel-bilan">
-    <div><b>${retard ? 'Bilan physique à faire' : 'Bilan physique dans ' + ech.jours_restants + ' j'}</b>
-    <span>Mensurations à jeun + 3 photos (dernier le ${esc(court(ech.dernier_date))})</span></div>
-    <span class="chev" aria-hidden="true">›</span></button>`;
+  el.innerHTML = `<button type="button" class="rang" id="b-rappel-bilan"><span>${retard ? 'Faire ton bilan physique' : 'Bilan physique dans ' + ech.jours_restants + ' j'}</span><span class="chev" aria-hidden="true">›</span></button>`;
   $('#b-rappel-bilan').onclick = () => ouvrirNouveauBilan('mens');
 }
 
@@ -1670,9 +1774,8 @@ function dessinerPoids() {
   const l = tout.filter(x => x[0] >= debut);
   if (!l.length) return;
   const der = l[l.length - 1], prem = l[0], d = der[2] - prem[2];
-  const rm = rythmePoidsMois();
   $('#pp-valeur').innerHTML = kg1(der[2]) + '<span class="u">kg</span>';
-  $('#pp-rythme').textContent = rm == null ? '' : (Math.abs(rm) < 0.08 ? 'Rythme : stable' : `Rythme : ${signe(rm, 1)} kg/mois`);
+  
   const txtP = periode === 30 ? '1 mois' : periode === 90 ? '3 mois' : periode === 365 ? '1 an' : 'total';
   $('#pp-delta').className = 'delta ' + (Math.abs(d) < .2 ? 'neutre' : 'bon');
   $('#pp-delta').textContent = signe(d) + ' kg · ' + txtP;
@@ -1682,7 +1785,7 @@ function dessinerPoids() {
     pts: l.map(x => [jourNum(x[0]), x[1]]), ligne: l.map(x => [jourNum(x[0]), x[2]]), etiquettes: etiq,
     bulle: p => { const x = l.find(y => jourNum(y[0]) === p[0]); $('#pp-bulle').innerHTML = `${esc(court(x[0]))} · pesée <b>${kg1(x[1])} kg</b> · tendance <b>${kg1(x[2])} kg</b>`; }
   });
-  $('#pp-bulle').textContent = 'Trait = tendance · Points = pesées';
+  $('#pp-bulle').textContent = '';
 }
 
 const PRINCIPAUX = /squat|bench|rdl|deadlift|traction|press|rowing|row|dips|hip thrust/i;
@@ -1690,7 +1793,7 @@ function exosSuivis() {
   const E = R?.exercices || {}, limite = decaler(AUJ, -70);
   return Object.entries(E).filter(([, x]) => x.points[x.points.length - 1][0] >= limite && x.points.length >= 6)
     .map(([k, x]) => ({ k, ...x, score: (PRINCIPAUX.test(x.nom) ? 1000 : 0) + x.points.length }))
-    .sort((a, b) => b.score - a.score).slice(0, 8);
+    .sort((a, b) => b.score - a.score).slice(0, 5);
 }
 function forceDe(pt) { return pt[3] || pt[1]; }
 
@@ -1702,19 +1805,9 @@ function dessinerForce() {
     const ancien = pts.filter(p => p[0] <= il3); const base = ancien.length ? Math.max(...ancien.slice(-3).map(forceDe)) : null;
     const pct = base ? (recent / base - 1) * 100 : null;
     const bloque = Object.entries(R.objectifs || {}).some(([k, o]) => k.split('|')[0] === x.k && o.action === 'signaler');
-    const an = pts.filter(p => p[0] >= decaler(AUJ, -365));
-    const ys = an.map(forceDe), mn = Math.min(...ys), mx = Math.max(...ys);
-    const sp = an.map((p, j) => `${(j / Math.max(1, an.length - 1) * 100).toFixed(1)},${(24 - (forceDe(p) - mn) / ((mx - mn) || 1) * 20).toFixed(1)}`).join(' ');
     const cls = bloque ? 'mauvais' : pct == null ? 'neutre' : pct > 1.2 ? 'bon' : pct < -1.2 ? 'mauvais' : 'neutre';
-    const badge = bloque ? 'bloqué' : pct == null || Math.abs(pct) <= 1.2 ? 'stable' : (pct > 0 ? '+' : '−') + fr(Math.abs(pct), 0) + ' %';
-    return `<button type="button" class="force" data-k="${esc(x.k)}">
-      <div class="force-tete"><span class="n">${esc(x.nom)}</span><span class="chev" aria-hidden="true">›</span></div>
-      <div class="v">${fr(der[1], 2)}<small> kg × ${der[2]}</small></div>
-      <div class="force-bas">
-        <svg viewBox="0 0 100 26" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="var(--encre)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" points="${sp}"/></svg>
-        <span class="delta force-badge ${cls}">${badge}</span>
-      </div>
-    </button>`;
+    const badge = bloque ? 'stable' : pct == null || Math.abs(pct) <= 1.2 ? 'stable' : (pct > 0 ? '+' : '−') + fr(Math.abs(pct), 0) + ' %';
+    return `<button type="button" class="rang force" data-k="${esc(x.k)}"><span>${esc(x.nom)}</span><b>${fr(der[1], 2)}<small> kg</small></b><span class="delta ${bloque ? 'neutre' : cls}">${badge}</span></button>`;
   }).join('') || '<p class="petit">Pas encore assez de séances notées.</p>';
   $$('#p-force .force').forEach(b => b.onclick = () => ouvrirDetailExo(b.dataset.k));
 }
@@ -2613,7 +2706,7 @@ function dessinerAssiette() {
 
   box.innerHTML = `<div class="rangee-tete">
       <div style="display:flex;align-items:center;gap:6px">
-        <h3>Ton assiette · 14 j</h3>
+        <h3 class="sr">Ton assiette</h3>
         <button type="button" class="info-btn" id="b-ass-info" aria-label="Méthode CIQUAL et prévention prise de sang">ⓘ</button>
       </div>
       <button type="button" class="btn second mini" id="b-ass-mfp" style="min-height:36px;padding:0 11px;font-size:12.5px">+ Repas MFP</button>
@@ -2966,7 +3059,7 @@ function dessinerCarteMacros() {
     </div>` : '';
 
   $('#n-macros-corps').innerHTML = `<div class="kcal-ligne">
-      <div><span class="kcal-gros">${kVal != null ? ent(kVal) : '–'}</span><button type="button" class="cible-inline" data-ouvrir-obj="1" aria-label="Modifier la cible calories">/ ${ent(cibles.kcal)} kcal ✎</button></div>
+      <div><span class="kcal-gros">${kVal != null ? ent(kVal) : '–'}</span><button type="button" class="cible-inline" data-ouvrir-obj="1" aria-label="Modifier la cible calories">/ ${ent(cibles.kcal)} kcal</button></div>
       <span class="etiquette">${esc(sous)}</span>
     </div>
     <div class="jauge-6"><i style="width:${Math.min(100, (kVal || 0) / cibles.kcal * 100)}%"></i></div>
@@ -2990,11 +3083,11 @@ function dessinerCourbeKcal() {
 function dessinerNutrition() {
   const e = R?.energie, nrj = phraseEnergie(e), cibles = ciblesActuelles();
   if (nrj) {
-    $('#n-decision').innerHTML = `<div class="decision-tete"><span class="etiquette">Décision de la semaine</span><button type="button" class="info-btn" id="b-info-nrj" aria-label="Méthode de calcul sur 28 jours">ⓘ</button></div>
+    $('#n-decision').innerHTML = `<div class="decision-tete"><span class="etiquette">Cette semaine</span><button type="button" class="info-btn" id="b-info-nrj" aria-label="Méthode de calcul sur 28 jours">ⓘ</button></div>
       <div class="quoi"><span class="surligne">${esc(nrj.titre)}</span></div>
       <p class="pourquoi">${esc(nrj.txt)}</p>`;
     $('#b-info-nrj').onclick = ouvrirMethodeEnergie;
-    if (e?.du && e?.au) $('#n-sous').textContent = 'Du ' + court(e.du) + ' au ' + court(e.au);
+    
     const pk = (pesees().slice(-1)[0] || [0, 70])[1], kgMois = rythmePoidsMois();
     const ecDep = e?.depense && e?.kcal_moy ? Math.round(e.kcal_moy - e.depense) : null;
     const txtDepBas = ecDep != null ? (ecDep >= 0 ? `~+${ent(ecDep)} kcal/j de surplus` : `~−${ent(Math.abs(ecDep))} kcal/j de déficit`) : 'sur 28 jours';
@@ -3002,8 +3095,8 @@ function dessinerNutrition() {
       <div><span>Rythme poids</span><b>${kgMois != null ? signe(kgMois, 1) : '–'}<small> kg/mois</small></b><span class="duo-bas">visé ${signe(0.005 * pk, 2)}</span></div>`;
   } else {
     const err = !R && ETAT.resume !== 'attente' && ETAT.resume !== 'ok';
-    $('#n-decision').innerHTML = err ? `<div class="etiquette">Décision de la semaine</div>${boiteErreur(ETAT.resume + '.')}`
-      : `<div class="etiquette">Décision de la semaine</div><div class="quoi">${R ? 'Pas encore assez de pesées' : 'Lecture de tes fichiers…'}</div>`;
+    $('#n-decision').innerHTML = err ? `<div class="etiquette">Cette semaine</div>${boiteErreur(ETAT.resume + '.')}`
+      : `<div class="etiquette">Cette semaine</div><div class="quoi">${R ? 'Pas encore assez de pesées' : 'Lecture de tes fichiers…'}</div>`;
     $('#n-duo').innerHTML = '';
   }
 
@@ -3014,7 +3107,7 @@ function dessinerNutrition() {
   const j28 = joursNutri().filter(x => e?.du ? x.date >= e.du && x.date <= e.au : ecartJours(x.date, AUJ) < 28 && x.date <= AUJ);
   const ps = j28.filter(x => x.pas > 0);
   const moyPas = ps.length ? moyenne(ps.map(x => x.pas)) : null;
-  $('#n-pas-cible').textContent = `moy. ${moyPas ? ent(moyPas) : '–'} / ${ent(cibles.pas)} ✎`;
+  $('#n-pas-cible').textContent = `${moyPas ? ent(moyPas) : '–'} par jour`;
   if (ps.length) graphe($('#n-pas'), {
     barres: ps.map(x => [jourNum(x.date), x.pas, x.pas < cibles.pas ? 'sous' : '']),
     cible: cibles.pas, min: 0, format: v => fr(v / 1000, 0) + 'k',
@@ -3251,12 +3344,9 @@ function dessinerExtrasSeance(S) {
         default: return n + esc(c.apres || '');
       }
     };
-    const vus = ch.slice(0, 4), reste = ch.slice(4);
-    lucas.innerHTML = `<div class="lucas-carte" role="note">
-      <div class="lucas-tete"><b>Lucas a changé ${ch.length} chose${ch.length > 1 ? 's' : ''}</b><span>depuis le ${esc(court(decaler(S.date, -7)))}</span></div>
-      <ul>${vus.map(c => `<li>${ligne(c)}</li>`).join('')}</ul>
-      ${reste.length ? `<details><summary>Voir les ${reste.length} autre${reste.length > 1 ? 's' : ''}</summary><ul>${reste.map(c => `<li>${ligne(c)}</li>`).join('')}</ul></details>` : ''}
-    </div>`;
+    const ouvert = lucas.querySelector('details')?.open;
+    lucas.innerHTML = `<details class="lucas-carte"${ouvert ? ' open' : ''}><summary>Lucas a changé ${ch.length} chose${ch.length > 1 ? 's' : ''}<span class="chev-pli" aria-hidden="true"></span></summary>
+      <ul>${ch.map(c => `<li>${ligne(c)}</li>`).join('')}</ul></details>`;
   } else lucas.innerHTML = '';
   // Boxe thaï (ligne « SEANCE BOXE THAI » de la V2.7 : on écrit seulement sa colonne Remarque)
   const bx = (S.exercices || []).find(e => e.boxe);
@@ -3292,16 +3382,10 @@ function texteBoxe(statut, type, chocs) {
   return '';
 }
 async function ecrireRemarque(date, e, remarque) {
-  const envoi = { date, ligne: e.ligne, nom: e.nom, remarque };
-  try {
-    const r = await appel('ecrire', envoi);
-    if (r.exercice) Object.assign(e, r.exercice);
-    return true;
-  } catch (err) {
-    if (/refuse|introuvable|change|reconnue|branché/.test(err.message)) { toast('V2.7 : ' + err.message); return false; }
-    const f = file().filter(x => !(x.date === date && x.ligne === e.ligne)); f.push(envoi); ecrireFile(f);
-    toast('Hors ligne : gardé dans le téléphone'); return true;
-  }
+  const res = await mettreEnFile({ date, ligne: e.ligne, nom: e.nom, remarque });
+  if (res.refus) { toast('V2.7 : ' + res.refus); return false; }
+  if (res.ok && res.r?.exercice) Object.assign(e, res.r.exercice);
+  return true;
 }
 async function noterBoxe(S, e, statut, type, chocs) {
   const avant = { remarque: e.remarque, statut_boxe: e.statut_boxe, type_boxe: e.type_boxe };
@@ -3336,15 +3420,13 @@ async function noterNuit(S, h) {
   S.bas.heures = h === '5h30' ? 5.5 : h === '7h' ? 7 : h === '8h' ? 8 : null;
   S.bas.sommeil = h ? 'Sommeil : ' + h : 'Sommeil :';
   garder('seance_' + S.date, S); vibrer(15); dessinerExtrasSeance(S);
-  try {
-    const r = await appel('ecrire_bas', { date: S.date, sommeil: h });
-    if (r.bas) S.bas = r.bas;
+  const res = await mettreEnFile({ date: S.date, sommeil: h }, 'ecrire_bas');
+  if (res.refus) { S.bas = avant; garder('seance_' + S.date, S); toast('Nuit non notée : ' + res.refus); }
+  else if (!res.remplace) {
+    if (res.ok && res.r?.bas) S.bas = res.r.bas;
     garder('seance_' + S.date, S);
     if (R?.suivi) { R.suivi.sommeil = (R.suivi.sommeil || []).filter(x => x[0] !== S.date); if (S.bas.heures != null) R.suivi.sommeil.push([S.date, S.bas.heures]); R.suivi.sommeil.sort((a, b) => a[0] < b[0] ? -1 : 1); garder('resume', R); }
-    toast(h ? 'Nuit notée dans ta V2.7 ✓' : 'Nuit effacée');
-  } catch (err) {
-    S.bas = avant; garder('seance_' + S.date, S);
-    toast(/branché/.test(err.message) ? 'Appli pas branchée' : 'Pas de réseau : nuit non notée, réessaie plus tard');
+    toast(res.attente ? 'Nuit gardée dans le téléphone' : h ? 'Nuit notée' : 'Nuit effacée');
   }
   if (SEANCE === S) dessinerExtrasSeance(S);
 }
@@ -3428,10 +3510,8 @@ async function envoyerFinSemaineLucas() {
 }
 function dessinerCarteLucas() {
   const el = $('#lucas-carte'); if (!el) return;
-  const lun = lundiLucasDefaut(), fait = lire('lucas_' + lun), jour = deIso(AUJ).getDay();
-  const moment = fait ? 'envoyé ✓' : (jour === 0 || jour === 6 || jour === 1) ? 'à faire' : 'en fin de semaine';
-  $('#lucas-etat').textContent = moment;
-  el.innerHTML = `<span class="lucas-ligne"><b>Ta semaine en 2 minutes</b><span>Semaine du ${esc(court(lun))} · réponses déjà proposées, tu corriges et tu envoies.</span></span><span class="chev" aria-hidden="true">›</span>`;
+  const lun = lundiLucasDefaut(), jour = deIso(AUJ).getDay();
+  el.classList.toggle('cache', !!lire('lucas_' + lun) || ![0, 1, 6].includes(jour));
   el.onclick = () => ouvrirFinSemaineLucas(lun);
 }
 
@@ -3439,7 +3519,7 @@ function dessinerCarteLucas() {
 function dessinerBlocages() {
   const box = $('#p-blocages'), tete = $('#p-blocages-ancre'); if (!box) return;
   const l = R?.suivi?.stagnation || [];
-  box.classList.toggle('cache', !l.length); tete.classList.toggle('cache', !l.length);
+  tete.classList.toggle('cache', !l.length);
   if (!l.length) { box.innerHTML = ''; return; }
   const icone = { ok: ['✓', 'ok'], a_corriger: ['!', 'alerte'], inconnu: ['?', 'inconnu'], a_faire: ['→', 'action'], attendre: ['…', 'inconnu'] };
   box.innerHTML = l.map(m => {
@@ -3488,12 +3568,14 @@ else {
   aller(ONGLETS.includes(dep) || dep === 'reglages' ? dep : 'accueil');
   if (PARAMS.has('qr')) { aller('reglages'); montrerQR(); }
   charger(); viderFile();
-  if (!navigator.onLine) bandeau('Hors ligne : tes séries attendent dans le téléphone');
+  if (!navigator.onLine) { bandeau('Hors ligne. Tes séries restent dans le téléphone.'); setTimeout(() => bandeau(''), 4000); }
+  reprendreOuJenEtais();
 }
 function auRetourVisible() {
   if (document.visibilityState && document.visibilityState !== 'visible') return;
   swReg?.update().catch(() => { });
   if (!branche()) return;
+  if (file().length) viderFile();
   const nouvJour = iso(new Date());
   const jourChange = nouvJour !== AUJ;
   if (jourChange) { AUJ = nouvJour; jourChoisi = AUJ; }
@@ -3502,7 +3584,7 @@ function auRetourVisible() {
     charger(); viderFile();
   }
 }
-document.addEventListener('visibilitychange', auRetourVisible);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { try { if (EXO && EXO.modifie) sauverExo(EXO.i, true); } catch (e) { } } auRetourVisible(); });
 window.addEventListener('pageshow', e => { if (e.persisted) auRetourVisible(); });
 if ('serviceWorker' in navigator && !DEMO_LOCAL()) {
   const avaitControleur = !!navigator.serviceWorker.controller;
@@ -3600,8 +3682,8 @@ async function viderRetoursAttente() {
   for (const r of f) { try { const x = await appel('retour', r); if (x.erreur) reste.push(r); } catch (e) { reste.push(r); } }
   garder('retours_attente', reste);
 }
-document.body.insertAdjacentHTML('beforeend', '<button type="button" class="retour-flottant" id="b-retour" aria-label="Faire un retour à Claude sur l\'appli">✎</button>');
+document.body.insertAdjacentHTML('beforeend', '<button type="button" class="retour-flottant" id="b-retour" aria-label="Faire un retour à Claude sur l\'appli"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19l1-4L16.5 4.5a1.8 1.8 0 0 1 2.6 0l.4.4a1.8 1.8 0 0 1 0 2.6L9 18z"/></svg></button>');
 $('#b-retour').onclick = ouvrirRetour;
-$('#feuille .haut').insertAdjacentHTML('beforeend', '<button type="button" class="btn mini second retour-feuille" id="f-retour" aria-label="Faire un retour à Claude">✎ Retour</button>');
+$('#feuille .haut').insertAdjacentHTML('afterbegin', '<button type="button" class="rond-btn retour-feuille" id="f-retour" aria-label="Faire un retour à Claude"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19l1-4L16.5 4.5a1.8 1.8 0 0 1 2.6 0l.4.4a1.8 1.8 0 0 1 0 2.6L9 18z"/></svg></button>');
 $('#f-retour').onclick = ouvrirRetour;
 setTimeout(viderRetoursAttente, 4000);

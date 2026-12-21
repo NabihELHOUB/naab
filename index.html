@@ -14,9 +14,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="img/icone-180.png">
 <link rel="icon" type="image/png" href="img/icone-180.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Gochi+Hand&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=202612212044">
+<link rel="preload" href="img/gochi-hand.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="styles.css?v=202612220009">
 </head>
 <body>
 
@@ -49,7 +48,7 @@
 <section class="ecran" id="e-accueil" aria-label="Aujourd'hui">
   <div class="entete">
     <div><div class="titre">Aujourd'hui</div><div class="sous" id="date-jour"></div></div>
-    <button class="avatar-lien" id="b-reglages"><span class="avatar"><img src="img/avatar.jpg" alt=""></span>Réglages</button>
+    <button class="avatar-lien" id="b-reglages" aria-label="Réglages"><span class="avatar"><img src="img/avatar.jpg" alt=""></span></button>
   </div>
   <div class="heros">
     <img class="perso" src="img/perso-detoure.png" alt="">
@@ -57,38 +56,32 @@
       <div class="salut" id="salut">Salut Naab.</div>
       <div class="quoi" id="quoi"></div>
     </div>
-    <div class="action"><button class="btn principal" id="b-seance-jour">Commencer la séance</button></div>
+    <div class="action"><button class="btn principal" id="b-seance-jour">C'est parti</button></div>
   </div>
   <div class="semaine" id="semaine" aria-label="Ta semaine"></div>
   <div class="tuiles" id="tuiles"></div>
-  <div id="rappel-bilan" class="cache"></div>
-  <div class="section-titre"><h2>Le point de la semaine</h2><span class="etiquette" id="mot-date"></span></div>
-  <button type="button" class="carte carte-clic" id="mot-carte" aria-label="Lire le point de la semaine">
-    <div class="mot" id="mot"><div class="squelette" style="width:100%;height:56px"></div></div>
-  </button>
-  <div class="section-titre"><h2>Pour Lucas</h2><span class="etiquette" id="lucas-etat"></span></div>
-  <button type="button" class="carte carte-clic lucas-bouton" id="lucas-carte" aria-label="Remplir ta fin de semaine pour Lucas"></button>
-  <div class="section-titre"><h2>Régularité</h2><button class="lien" data-aller="progres" data-ancre="p-regularite">Voir tout</button></div>
-  <button type="button" class="carte carte-clic regularite-ligne" id="regularite" data-aller="progres" data-ancre="p-regularite" aria-label="Voir ta régularité sur 26 semaines"></button>
+  <div class="rangs">
+    <button type="button" class="rang cache" id="lucas-carte"><span>Répondre à Lucas</span><span class="chev" aria-hidden="true">›</span></button>
+    <div id="rappel-bilan" class="cache"></div>
+    <button type="button" class="rang cache" id="mot-carte"><span>Le point de ta semaine</span><span class="chev" aria-hidden="true">›</span></button>
+  </div>
   <p class="petit" id="maj" style="text-align:center;margin-top:16px"></p>
 </section>
 
 <!-- ===== Séance ===== -->
 <section class="ecran" id="e-seance" aria-label="Séance">
   <div class="entete">
-    <div><div class="titre">Séance</div><div class="sous" id="seance-sync"></div></div>
+    <div class="seance-tete"><h1 class="titre" id="seance-nom"></h1><div class="sous" id="jour-lib"></div></div>
+    <div class="navjour"><button id="jour-moins" aria-label="Jour précédent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button><button id="jour-plus" aria-label="Jour suivant"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button></div>
   </div>
-  <div class="navjour">
-    <button id="jour-moins" aria-label="Jour précédent">‹</button>
-    <div class="lib" id="jour-lib"></div>
-    <button id="jour-plus" aria-label="Jour suivant">›</button>
-  </div>
-  <div class="seance-tete"><h1 id="seance-nom"></h1><div class="fil" id="fil"></div><div class="petit" id="seance-resume"></div></div>
-  <div id="seance-lucas"></div>
-  <div id="seance-nuit"></div>
-  <div id="seance-carburant" class="cache"></div>
+  <p class="sync" id="seance-sync" role="status"></p>
+  <div class="fil" id="fil"></div>
+  <p class="petit" id="seance-resume"></p>
   <div id="seance-action"></div>
   <div class="liste-exos" id="liste-exos"></div>
+  <div id="seance-nuit"></div>
+  <div id="seance-lucas"></div>
+  <div id="seance-carburant" class="cache"></div>
   <div id="seance-boxe"></div>
 </section>
 
@@ -96,11 +89,11 @@
 <section class="ecran" id="e-progres" aria-label="Progrès">
   <div class="entete">
     <div><div class="titre">Progrès</div><div class="sous" id="progres-sous">Depuis juin 2024</div></div>
-    <button type="button" class="btn-pilule" id="b-nouveau-bilan">Nouveau bilan <span aria-hidden="true">✎</span></button>
+    <button type="button" class="btn-pilule" id="b-nouveau-bilan">Nouveau bilan</button>
   </div>
   <div id="p-etat"></div>
   <div class="carte" id="p-poids">
-    <div class="rangee-tete"><span class="etiquette">Poids lissé</span><span class="etiquette" id="pp-rythme"></span></div>
+    <span class="etiquette">Poids</span>
     <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin-top:4px">
       <div class="gros-chiffre" id="pp-valeur">–<span class="u">kg</span></div>
       <span class="delta neutre" id="pp-delta"></span>
@@ -109,57 +102,50 @@
       <button data-j="30">1 mois</button><button data-j="90" class="actif">3 mois</button><button data-j="365">1 an</button><button data-j="0">Tout</button>
     </div>
     <svg class="graphe" id="pp-graphe" viewBox="0 0 340 190" preserveAspectRatio="none" style="height:190px;margin-top:12px"></svg>
-    <div class="bulle-graphe" id="pp-bulle">Trait = tendance · Points = pesées</div>
+    <div class="bulle-graphe" id="pp-bulle"></div>
   </div>
-  <div class="section-titre cache" id="p-blocages-ancre"><h2>Ce qui bloque</h2><span class="etiquette">dans l'ordre de la science</span></div>
-  <div class="carte cache" id="p-blocages"></div>
   <div class="section-titre"><h2>Force</h2></div>
-  <div class="force-grille" id="p-force"></div>
-  <div class="section-titre" id="p-bilan-ancre"><h2>Bilan physique</h2><span class="etiquette" id="p-bilan-date"></span></div>
-  <div class="carte" id="p-bilan"></div>
-  <div class="section-titre"><h2>Mensurations</h2><span class="etiquette" id="p-tours-date"></span></div>
-  <div class="carte" id="p-tours"></div>
-  <div class="section-titre" id="p-photos-ancre"><h2>Photos · Studio IA</h2><span class="etiquette" id="p-photos-sous">avant / après</span></div>
-  <div class="carte" id="p-photos"></div>
-  <div class="section-titre" id="p-regularite"><h2>Régularité</h2><span class="etiquette">26 dernières semaines</span></div>
-  <div class="carte" id="p-regul"></div>
+  <div class="rangs" id="p-force"></div>
+  <div class="plis">
+  <details class="pli cache" id="p-blocages-ancre"><summary><h2>Ce qui te freine</h2><span class="chev-pli" aria-hidden="true"></span></summary><div id="p-blocages"></div></details>
+  <details class="pli" id="p-bilan-ancre"><summary><h2>Bilan physique</h2><span class="etiquette" id="p-bilan-date"></span><span class="chev-pli" aria-hidden="true"></span></summary><div id="p-bilan"></div></details>
+  <details class="pli"><summary><h2>Mensurations</h2><span class="etiquette" id="p-tours-date"></span><span class="chev-pli" aria-hidden="true"></span></summary><div id="p-tours"></div></details>
+  <details class="pli" id="pli-photos"><summary id="p-photos-ancre"><h2>Photos</h2><span class="etiquette" id="p-photos-sous"></span><span class="chev-pli" aria-hidden="true"></span></summary><div id="p-photos"></div></details>
+  <details class="pli" id="p-regularite"><summary><h2>Régularité</h2><span class="chev-pli" aria-hidden="true"></span></summary><div id="p-regul"></div></details>
+  </div>
 </section>
 
 <!-- ===== Nutrition ===== -->
 <section class="ecran" id="e-nutrition" aria-label="Nutrition">
   <div class="entete">
-    <div><div class="titre">Nutrition</div><div class="sous" id="n-sous">28 derniers jours</div></div>
-    <button type="button" class="btn-pilule" id="b-objectifs">Objectifs <span aria-hidden="true">✎</span></button>
+    <div><div class="titre">Nutrition</div></div>
+    <button type="button" class="btn-pilule" id="b-objectifs">Objectifs</button>
   </div>
   <div class="decision" id="n-decision"><div class="squelette" style="height:72px"></div></div>
-  <div class="duo" id="n-duo"></div>
-  <div class="carte" id="n-assiette"></div>
-  <div class="carte" id="n-macros-carte">
+    <div class="carte" id="n-macros-carte">
     <div class="rangee-tete">
-      <h3>Calories &amp; Macros</h3>
+      <h3>Calories</h3>
       <div class="segments compact" id="n-mode-macros" role="group" aria-label="Période calories et macros">
-        <button type="button" data-m="1j">Dernier jour</button>
-        <button type="button" data-m="7j" class="actif">Moy. 7 j</button>
+        <button type="button" data-m="1j">Hier</button>
+        <button type="button" data-m="7j" class="actif">7 jours</button>
       </div>
     </div>
     <div id="n-macros-corps"></div>
     <details class="courbe-pli" id="n-kcal-details">
-      <summary><span>Courbe 28 jours</span><span class="chev-pli" aria-hidden="true">▾</span></summary>
+      <summary><span>Courbe 28 jours</span><span class="chev-pli" aria-hidden="true"></span></summary>
       <div class="courbe-corps">
         <svg class="graphe" id="n-kcal" viewBox="0 0 340 150" preserveAspectRatio="none" style="height:150px;margin-top:8px"></svg>
         <div class="bulle-graphe" id="n-kcal-bulle"></div>
       </div>
     </details>
   </div>
-  <div class="carte">
-    <div class="rangee-tete"><h3>Pas</h3><button type="button" class="cible-entete" id="n-pas-cible" data-ouvrir-obj="1"></button></div>
-    <svg class="graphe" id="n-pas" viewBox="0 0 340 144" preserveAspectRatio="none" style="height:144px;margin-top:10px"></svg>
-    <div class="bulle-graphe" id="n-pas-bulle"></div>
-  </div>
-  <div class="carte">
-    <div class="rangee-tete"><h3>Jour par jour</h3><span class="etiquette" id="n-jours-sous"></span></div>
-    <table class="tableau tableau-nutri" id="n-tableau"></table>
-    <div id="n-tableau-plus"></div>
+  <div class="plis">
+  <details class="pli"><summary><h2>Ton assiette</h2><span class="chev-pli" aria-hidden="true"></span></summary><div id="n-assiette"></div></details>
+  <details class="pli" id="pli-pas"><summary><h2>Pas</h2><span class="etiquette" id="n-pas-cible"></span><span class="chev-pli" aria-hidden="true"></span></summary><div><svg class="graphe" id="n-pas" viewBox="0 0 340 144" preserveAspectRatio="none" style="height:144px;margin-top:10px"></svg>
+    <div class="bulle-graphe" id="n-pas-bulle"></div></div></details>
+  <details class="pli"><summary><h2>Jour par jour</h2><span class="etiquette" id="n-jours-sous"></span><span class="chev-pli" aria-hidden="true"></span></summary><div><table class="tableau tableau-nutri" id="n-tableau"></table>
+    <div id="n-tableau-plus"></div></div></details>
+  <details class="pli"><summary><h2>Dépense estimée</h2><span class="chev-pli" aria-hidden="true"></span></summary><div class="duo" id="n-duo"></div></details>
   </div>
 </section>
 
@@ -188,16 +174,7 @@
     <p class="petit" id="r-donnees" style="margin-top:6px"></p>
     <div class="rangee"><button class="btn second" id="r-rafraichir">Tout recharger maintenant</button></div>
   </div>
-  <div class="carte">
-    <h3>Comment ça marche</h3>
-    <p class="petit" style="margin-top:6px">L'appli lit tes deux fichiers Google : le carnet nutrition de ton coach (DieteLog : poids du matin, calories, macros, pas et objectifs) et ton programme (V2.7 : les séances). Ce que tu notes à la salle ou dans « Objectifs ✎ » est écrit directement dans tes fichiers, et chaque changement est gardé dans « Naab appli - journal » sur ton Drive.</p>
-    <p class="petit" style="margin-top:8px"><b>« Bats ça »</b> : le nombre de reps à faire aujourd'hui, une de plus que la dernière fois. Quand tu l'atteins sur toutes les séries, le poids monte (souvent à 9 reps sur les gros exercices, comme le fait ton coach).</p>
-    <p class="petit" style="margin-top:8px"><b>Force</b> : ce que tu pourrais soulever une seule fois, estimé avec la formule d'Epley (charge × (1 + reps ÷ 30)). Ça permet de comparer 80 kg × 8 et 85 kg × 6.</p>
-    <p class="petit" style="margin-top:8px"><b>Semaine complète</b> : tous tes full body prévus faits. Les séances bonus comptent en plus mais ne sont pas obligatoires.</p>
-    <p class="petit" style="margin-top:8px"><b>Bilans &amp; Photos IA</b> : un bilan toutes les 5 semaines en prise de masse (3 sem. en sèche). Tes photos face/dos/profil sont recalées automatiquement sur ton squelette (épaules ↔ hanches) sans jamais déformer ta largeur.</p>
-    <p class="petit" style="margin-top:8px"><b>Assiette &amp; MyFitnessPal</b> : tes repas et scans sont enrichis avec la table française ANSES CIQUAL (fibres, minéraux, oméga-3, équilibre sodium/potassium et prévention prise de sang).</p>
-    <p class="petit" style="margin-top:8px">Sans réseau à la salle, tes séries attendent dans le téléphone et partent dès que ça revient.</p>
-  </div>
+  <div class="rangs"><button type="button" class="rang" id="r-lucas"><span>Répondre à Lucas</span><span class="chev" aria-hidden="true">›</span></button></div>
   <p class="petit" style="text-align:center;margin-top:14px" id="r-version"></p>
 </section>
 
@@ -205,7 +182,7 @@
 <div class="feuille-fond" id="feuille-fond"></div>
 <div class="feuille" id="feuille" role="dialog" aria-modal="true" aria-label="Détail">
   <div class="poignee"></div>
-  <div class="haut"><span class="etape" id="f-etape"></span><button class="btn mini second" id="f-fermer">Fermer</button></div>
+  <div class="haut"><span class="etape" id="f-etape"></span><button type="button" class="rond-btn" id="f-fermer" aria-label="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
   <div class="defile" id="f-defile"></div>
   <div class="pied-feuille" id="f-pied">
     <div class="repos-groupe" id="f-ajuste">
@@ -219,6 +196,8 @@
   </div>
 </div>
 
+<button type="button" class="repos-mini verre" id="repos-mini" tabindex="-1" aria-hidden="true"><span>Repos</span><b id="repos-mini-v">0:00</b></button>
+
 <nav class="onglets verre cache" id="onglets" aria-label="Onglets">
   <button data-e="accueil" class="actif"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Aujourd'hui</button>
   <button data-e="seance"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/></svg>Séance</button>
@@ -226,7 +205,7 @@
   <button data-e="nutrition"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3v8a2 2 0 0 0 2 2v8M11 3v8a2 2 0 0 1-2 2M17 21V3c-2 0-3 2-3 6s1 5 3 5"/></svg>Nutrition</button>
 </nav>
 
-<script src="demo.js?v=202612212044"></script>
-<script src="app.js?v=202612212044"></script>
+<script src="demo.js?v=202612220009"></script>
+<script src="app.js?v=202612220009"></script>
 </body>
 </html>
