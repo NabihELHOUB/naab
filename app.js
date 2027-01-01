@@ -539,6 +539,8 @@ function objectif(e, nomSeance) {
   }
   return o;
 }
+// Plage de reps voulue par Lucas : colonne Objectif, sinon consigne écrite dans la colonne Rep (« 10-14 » → e.cible).
+const plageDe = e => (String(e.objectif || '') + ' ; ' + String(e.cible || '')).match(/(\d+)\s*[-–à]\s*(\d+)/);
 function objectifBrut(e, nomSeance) {
   const o = R?.objectifs?.[cle(e.nom) + '|' + famille(nomSeance)];
   const av = e.avant ? lireSeries(e.avant.rep, e.avant.poids, e.set).filter(x => fait(x.rep)) : [];
@@ -546,7 +548,7 @@ function objectifBrut(e, nomSeance) {
   const avMin = av.length ? Math.min(...av.map(x => repsDe(x.rep) || 0)) : null;
   if (o && o.action === 'monter') return { action: 'monter', poids: o.poids, poidsTxt: o.poids_txt || fr(o.poids, 2), reps: null, court: fr(o.poids, 2) + ' kg', grand: 'Monte à ' + (o.poids_txt || fr(o.poids, 2)) + ' kg', note: (o.seuil ? 'Tu as validé ' + o.seuil + ' reps propres sur toutes les séries : le poids monte.' : o.raison) };
   if (o && o.reps_vise) return { action: o.action, poids: o.poids, reps: o.reps_vise, court: o.reps_vise + ' reps', grand: o.reps_vise + ' reps', note: o.action === 'signaler' ? 'Bloqué depuis 4 séances. Vise +1 rep ; sinon −10 % sur 2 semaines ou variante coach.' : 'Le poids montera à ' + fr(o.seuil, 1) + ' reps sur toutes les séries.' };
-  const mPlage = String(e.objectif || '').match(/(\d+)\s*[-–à]\s*(\d+)/);
+  const mPlage = plageDe(e);
   if (av.length && mPlage && avMin >= +mPlage[2]) {
     const kgAv = nombre(String(e.avant.poids || '').split('/')[0]);
     const inc = PAS_BARRE.test(e.nom) ? 1 : 2.5;
@@ -569,7 +571,7 @@ function objectifBrut(e, nomSeance) {
 // Charge : seule la série lourde prend le poids « monte à » ; une série qui atteint le haut de la plage monte de son côté.
 function planSeries(e, o, avant, n) {
   const ok = avant.map(a => a && fait(a.rep) ? a : null), kgs = ok.filter(Boolean).map(a => nombre(a.poids) || 0), kgMax = Math.max(0, ...kgs);
-  const plage = String(e.objectif || '').match(/(\d+)\s*[-–à]\s*(\d+)/), haut = plage ? +plage[2] : (o?.plafond || null), bas = plage ? +plage[1] : null;
+  const plage = plageDe(e), haut = plage ? +plage[2] : (o?.plafond || null), bas = plage ? +plage[1] : null;
   const inc = PAS_BARRE.test(e.nom) ? 1 : 2.5, out = [];
   // Retour Nabih 08/12 (RDL 152 kg × 10 → « 11 reps à 155 kg ») : si Lucas a déjà monté la charge de CETTE série
   // cette semaine, on ne demande pas +1 rep en plus : on vise les mêmes reps qu'avant, au nouveau poids.
@@ -588,6 +590,9 @@ function planSeries(e, o, avant, n) {
       else out.push({ reps: haut ? Math.min(r + 1, haut) : r + 1, poids: a.poids, monte: false });
     }
   }
+  // Nombre précis demandé par Lucas (« 8 ») : c'est lui la cible, pas « +1 ».
+  if (/^\d+$/.test(e.cible || '')) out.forEach(p => { p.reps = +e.cible; });
+  else if (e.cible && bas) out.forEach(p => { if (!p.reps || p.reps < bas) p.reps = bas; });
   return out;
 }
 const texteCibles = plan => { const r = plan.map(p => p.reps).filter(Boolean); return r.length > 1 && r.some(x => x !== r[0]) ? r.join(' · ') + ' reps' : (r[0] ? r[0] + ' reps' : ''); };
@@ -1043,7 +1048,7 @@ function ouvrirExo(i, deverrouille = false) {
       ? `<button type="button" class="btn second mini" id="f-deverrouiller" style="width:100%;margin-top:12px">La faire quand même</button>`
       : `<div id="f-fin">${htmlEffort('f-rpe', e.rpe && !e.barre && fait(e.rep) ? e.rpe : '')}</div>${videoDemandee(S, e)}
         <details class="options"><summary>Options<span class="chev-pli" aria-hidden="true"></span></summary>
-          ${[e.repos && 'Repos ' + e.repos, e.objectif, e.rpe && !fait(e.rep) && 'Effort ' + e.rpe].filter(Boolean).length ? `<p class="petit">Consigne de Lucas : ${esc([e.objectif, e.repos && 'repos ' + e.repos, e.rpe && !fait(e.rep) && 'effort ' + e.rpe].filter(Boolean).join(', '))}</p>` : ''}
+          ${[e.cible, e.repos && 'Repos ' + e.repos, e.objectif, e.rpe && !fait(e.rep) && 'Effort ' + e.rpe].filter(Boolean).length ? `<p class="petit">Consigne de Lucas : ${esc([e.cible && e.cible + ' reps', e.objectif, e.repos && 'repos ' + e.repos, e.rpe && !fait(e.rep) && 'effort ' + e.rpe].filter(Boolean).join(', '))}</p>` : ''}
           <div class="champ-rem"><label for="f-rem">Remarque pour Lucas</label><textarea id="f-rem" rows="1" placeholder="Réglage, sensations">${esc(e.remarque)}</textarea></div>
           <button type="button" class="btn second mini ajout-serie" id="f-ajout">Ajouter une série</button>
           <div id="f-plus-zone"></div>
@@ -1138,7 +1143,7 @@ function htmlSerie(x, k, o) {
   return `<div class="serie ${o.plus ? 'avec-plus' : ''} ${o.lect ? 'lecture' : faite ? 'faite' + anim : x.edit ? 'edition' : ''}" data-k="${k}"${o.m != null ? ` data-m="${o.m}"` : ''}><div class="num">${o.etiquette ?? (k + 1)}</div>
       ${pasAPas ? `<div class="pas"><button type="button" data-p="-1" aria-label="Une rep de moins, ${esc(lib)}">−</button>` : ''}<input class="in-rep" inputmode="numeric" enterkeyhint="done" ${ro} aria-label="Reps${o.plus ? ' propres' : ''}, ${esc(lib)}" placeholder="${esc(o.ph)}" value="${esc(c)}">${pasAPas ? `<button type="button" data-p="1" aria-label="Une rep de plus, ${esc(lib)}">+</button></div>` : ''}
       ${o.plus ? `<input class="in-plus" inputmode="numeric" enterkeyhint="done" ${ro} aria-label="Reps en plus après l'échec, ${esc(lib)}" placeholder="${o.phPlus ? '+' + esc(o.phPlus) : '+'}" value="${esc(p)}">` : ''}
-      <input class="in-kg" inputmode="decimal" enterkeyhint="done" ${ro} aria-label="Kilos, ${esc(lib)}" value="${esc(o.pd)}">
+      <input class="in-kg" inputmode="decimal" enterkeyhint="done" ${ro} aria-label="Kilos, ${esc(lib)}" placeholder="kg" value="${esc(o.pd)}">
       ${faite ? `<span class="valide-ok" role="img" aria-label="${esc(lib)} faite. Maintiens la ligne pour la modifier"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>`
         : `<button class="valider" ${o.lect ? 'disabled' : ''} aria-label="${x.edit ? 'Enregistrer la modification, ' : 'Valider '}${esc(lib)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>`}</div>`;
 }
@@ -1328,7 +1333,7 @@ function majCible() {
   const nombreKg = /^\d/.test(kg);
   z.innerHTML = `${m ? `<div class="cible-nom"><span class="sup-lettre">${m.lettre}</span>${esc(nomSans(m.e.nom))}</div>` : ''}
     <div class="cible-gros">${nombreKg ? `<span>${esc(kg)}<small>kg</small></span><i>×</i>` : ''}<span>${esc(reps || '?')}${nombreKg ? '' : '<small>reps</small>'}</span></div>
-    ${p?.reps ? `<p class="cible-ton">${esc(phrase(ton, SEANCE.date + (m ? m.e.nom : SEANCE.exercices[EXO.i].nom)))}</p>` : ''}`;
+    ${p?.reps ? `<p class="cible-ton">${esc((m ? m.e : SEANCE.exercices[EXO.i]).cible ? 'Lucas demande ' + (m ? m.e : SEANCE.exercices[EXO.i]).cible + ' reps.' : phrase(ton, SEANCE.date + (m ? m.e.nom : SEANCE.exercices[EXO.i].nom)))}</p>` : ''}`;
 }
 function dessinerSeriesExo(cibleReps, o) {
   const e = SEANCE.exercices[EXO.i];
