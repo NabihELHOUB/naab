@@ -185,7 +185,7 @@ function avecFile(S, debut) {
   });
   return S;
 }
-window.addEventListener('online', () => { bandeau(''); viderFile(); });
+window.addEventListener('online', () => { bandeau(''); viderFile(); if (branche()) charger(); });
 window.addEventListener('offline', () => { afficherSync(); bandeau('Hors ligne. Tes séries restent dans le téléphone.'); setTimeout(() => bandeau(''), 4000); });
 function bandeau(t) { const b = $('#reseau'); b.textContent = t; b.classList.toggle('visible', !!t); }
 
@@ -274,7 +274,7 @@ function rythmePoidsMois() {
 // État du chargement de chaque bloc de données : 'attente' | 'ok' | message d'erreur.
 // Un écran sans copie locale affiche un message clair + Réessayer au lieu de tourner dans le vide.
 const ETAT = { accueil: 'attente', resume: 'attente' };
-let chargeEnCours = null;
+let chargeEnCours = null, chargeJour = '', chargeDebut = 0, chargeNum = 0, relanceCharge = null, echecsCharge = 0;
 function boiteErreur(msg, ou) {
   return `<div class="vide-etat" style="grid-column:1/-1"><span class="main-ecrite">${navigator.onLine ? 'Pas pu charger.' : 'Pas de réseau.'}</span>${esc(msg)}<br><button type="button" class="btn second mini" style="margin:12px auto 0" data-reessayer="${ou || ''}">Réessayer</button></div>`;
 }
@@ -287,7 +287,10 @@ function purgerVieillesSeances() {
   } catch (e) { }
 }
 function charger(force) {
-  if (chargeEnCours && !force) return chargeEnCours;
+  // Bug du 01/01/2027 : une lecture figée (iPhone verrouillé) bloquait toutes les suivantes, même le lendemain.
+  // On n'attend une lecture déjà partie que si elle est récente ET du même jour ; une vieille réponse n'écrase jamais une neuve.
+  if (chargeEnCours && !force && chargeJour === AUJ && Date.now() - chargeDebut < 26e3) return chargeEnCours;
+  const num = ++chargeNum, jourLu = AUJ; chargeJour = AUJ; chargeDebut = Date.now(); clearTimeout(relanceCharge);
   A = A || lire('accueil'); R = R || lire('resume');
   if (A) dessinerAccueil();
   if (ecranActuel === 'progres') dessinerProgres();
@@ -296,7 +299,9 @@ function charger(force) {
   if (!A || A.aujourdhui !== AUJ || Date.now() - new Date(A.lu_le || 0) > 5 * 60e3) $('#maj').textContent = 'Mise à jour depuis tes fichiers…';
   if (!A) $('#salut').textContent = 'Salut Naab.';
   const debutLecture = Date.now();
-  const pA = appel('accueil', { date: AUJ }).then(x => {
+  const pA = appel('accueil', force ? { date: jourLu, forcer: true } : { date: jourLu }).then(x => {
+    if (num !== chargeNum || jourLu !== AUJ) return;
+    echecsCharge = 0; dernierSync = Date.now();
     Object.values(x.seances || {}).forEach(s => avecFile(s, debutLecture));
     A = x; garder('accueil', x); ETAT.accueil = 'ok';
     const ts = Date.now();
@@ -307,7 +312,10 @@ function charger(force) {
     if (ecranActuel === 'seance') { if (SEANCE) rafraichirSeance(x.seances?.[jourChoisi]); else if (x.seances?.[jourChoisi]) chargerSeance(jourChoisi); }
     if (ecranActuel === 'nutrition') dessinerNutrition();
   }).catch(e => {
+    if (num !== chargeNum) return;
     if (e.message === 'pas branché') return montrerBienvenue();
+    dernierSync = 0; // échec : on réessaie tout seul (5 s, 15 s, 45 s puis chaque minute), sans attendre un geste de Nabih
+    relanceCharge = setTimeout(() => { if (document.visibilityState === 'visible') charger(); }, [5e3, 15e3, 45e3][echecsCharge++] || 60e3);
     ETAT.accueil = e.message;
     if (A) dessinerAccueil();
     if (!A) {
@@ -331,7 +339,7 @@ function charger(force) {
     if (ecranActuel === 'progres') dessinerProgres();
     if (ecranActuel === 'nutrition') dessinerNutrition();
   });
-  chargeEnCours = Promise.allSettled([pA, pR]).then(() => { chargeEnCours = null; });
+  chargeEnCours = Promise.allSettled([pA, pR]).then(() => { if (num === chargeNum) chargeEnCours = null; });
   return chargeEnCours;
 }
 
@@ -586,25 +594,46 @@ const texteCibles = plan => { const r = plan.map(p => p.reps).filter(Boolean); r
 
 let SEANCE = null, MODIFIE = false;
 function rafraichirSeance(se) { if (!se || !SEANCE || se.date !== SEANCE.date || MODIFIE || feuilleOuverte) return; if (JSON.stringify(se) !== JSON.stringify(SEANCE)) { SEANCE = se; dessinerSeance(); } }
-async function chargerSeance(date) {
+async function chargerSeance(date, forcer) {
   $('#jour-lib').textContent = (date === AUJ ? 'Aujourd\'hui' : date === decaler(AUJ, 1) ? 'Demain' : date === decaler(AUJ, -1) ? 'Hier' : joli(date).replace(/^./, c => c.toUpperCase()));
   afficherSync(); MODIFIE = false;
   const g = lire('seance_' + date), ts = lire('seance_ts_' + date) || 0;
   if (g) {
     SEANCE = g; dessinerSeance();
-    if (Date.now() - ts < 5 * 60e3) return;
+    // Séance pas encore là (repos, barrée, vide) : on revérifie à chaque ouverture. Sinon, au plus une fois par minute.
+    if (!forcer && !attendLucas(g) && Date.now() - ts < 60e3) return;
   } else {
     SEANCE = null; dessinerExtrasSeance(null); $('#seance-nom').textContent = 'Séance'; $('#fil').innerHTML = ''; $('#seance-resume').textContent = ''; $('#seance-carburant')?.classList.add('cache'); $('#seance-action').innerHTML = ''; $('#liste-exos').innerHTML = '<div class="squelette" style="height:66px"></div><div class="squelette" style="height:66px"></div><div class="squelette" style="height:66px"></div>';
   }
   const debutLecture = Date.now();
   try {
-    const frais = avecFile(await appel('seance', { date }), debutLecture);
+    const frais = avecFile(await appel('seance', forcer ? { date, forcer: true } : { date }), debutLecture);
     garder('seance_' + date, frais); garder('seance_ts_' + date, Date.now());
     filetSecurite(frais);
     if (jourChoisi !== date) return;
     if (!SEANCE) { SEANCE = frais; dessinerSeance(); } else rafraichirSeance(frais);
+    majSemaineAvec(frais);
+    return true;
   } catch (e) { if (!SEANCE && jourChoisi === date) $('#liste-exos').innerHTML = `<div class="vide-etat"><span class="main-ecrite">${navigator.onLine ? 'Pas pu charger.' : 'Pas de réseau.'}</span>${esc(e.message)}. Ta séance s'affichera dès que ça revient.<br><button class="btn second mini" style="margin-top:12px" onclick="this.disabled=true;this.textContent='Chargement…';chargerSeance(jourChoisi)">Réessayer</button></div>`; }
 }
+
+// Rien à faire ce jour-là d'après la dernière lecture : Lucas l'a peut-être mise depuis.
+const attendLucas = s => !s || !s.trouve || s.a_venir || !travailDe(s).length;
+// La séance relue contredit la semaine de l'accueil (Lucas vient de la mettre) : on relit aussi la semaine.
+function majSemaineAvec(s) {
+  const j = A?.semaine?.find(x => x.date === s.date);
+  if (j && (!!j.a_venir !== !!s.a_venir || (j.nom || '') !== (s.nom || '') || (j.total || 0) !== (s.total || 0))) charger();
+}
+const htmlVerifier = () => `<button type="button" class="lien verif-lucas" data-verifier>Lucas l'a mise ? Vérifier maintenant</button>`;
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-verifier]'); if (!b) return;
+  b.disabled = true; b.textContent = 'Je relis l\'Excel de Lucas…';
+  const ok = await chargerSeance(jourChoisi, true);
+  if (ok && attendLucas(SEANCE)) toast('Excel relu à l\'instant : toujours rien ce jour-là');
+  else if (ok) toast('Séance trouvée');
+  else toast('Pas pu relire l\'Excel. Réessaie.');
+  if (b.isConnected) { b.disabled = false; b.textContent = 'Lucas l\'a mise ? Vérifier maintenant'; }
+});
 
 // ---------- Filet de sécurité (retour Nabih 03/12) ----------
 // Nabih fait parfois une séance en avance (vendredi fait jeudi) ; Lucas voit la case remplie, croit à une erreur et remet
@@ -651,26 +680,26 @@ function dessinerSeance() {
   dessinerExtrasSeance(S);
   const carbEl = $('#seance-carburant');
   if (carbEl) { carbEl.classList.add('cache'); carbEl.innerHTML = ''; }
-  if (!S.trouve) { $('#seance-nom').textContent = 'Séance'; $('#fil').innerHTML = ''; $('#seance-action').innerHTML = ''; $('#seance-resume').textContent = ''; $('#liste-exos').innerHTML = '<div class="vide-etat"><span class="main-ecrite">Rien dans la V2.7 ce jour-là.</span>Le coach n\'a peut-être pas encore préparé ce mois.</div>'; return; }
+  if (!S.trouve) { $('#seance-nom').textContent = 'Séance'; $('#fil').innerHTML = ''; $('#seance-action').innerHTML = ''; $('#seance-resume').textContent = ''; $('#liste-exos').innerHTML = '<div class="vide-etat"><span class="main-ecrite">Rien dans la V2.7 ce jour-là.</span>Le coach n\'a peut-être pas encore préparé ce mois.</div>' + htmlVerifier(); return; }
   const Ttous = tousTravailDe(S), T = travailDe(S), nf = T.filter(x => fait(x.e.rep)).length;
   $('#seance-nom').textContent = nomCourt(S.nom) || 'Séance';
   if (S.a_venir && (/rest|repos/i.test(S.nom) || !Ttous.length)) {
     $('#fil').innerHTML = ''; $('#seance-action').innerHTML = ''; $('#seance-resume').textContent = 'Repos provisoire';
-    $('#liste-exos').innerHTML = '<div class="vide-etat"><span class="main-ecrite">Jour de repos.</span>Profites-en.</div>';
+    $('#liste-exos').innerHTML = '<div class="vide-etat"><span class="main-ecrite">Jour de repos.</span>Profites-en.</div>' + htmlVerifier();
     return;
   }
   if (!S.a_venir && (/rest|repos/i.test(S.nom) || !T.length)) {
     const semVide = A && (A.semaine || []).some(x => x.date === S.date) && A.semaine.every(x => x.etat === 'repos' && !x.total);
     $('#fil').innerHTML = ''; $('#seance-action').innerHTML = ''; $('#seance-resume').textContent = '';
     $('#liste-exos').innerHTML = (semVide ? '<div class="vide-etat"><span class="main-ecrite">Pas encore écrite.</span>Ton coach n\'a pas encore rempli cette semaine dans la V2.7.</div>' : '<div class="vide-etat"><span class="main-ecrite">Jour de repos.</span>Le muscle se construit maintenant. Mange et dors.</div>')
-      + (S.date >= AUJ ? '<button type="button" class="vac-lien" id="b-programmer"><b>M\'entraîner quand même</b><span>Je te prépare une séance</span></button>' : '');
+      + (S.date >= AUJ ? '<button type="button" class="vac-lien" id="b-programmer"><b>M\'entraîner quand même</b><span>Je te prépare une séance</span></button>' : '') + htmlVerifier();
     if ($('#b-programmer')) $('#b-programmer').onclick = () => ouvrirProgrammer(S);
     return;
   }
   if (S.a_venir) {
     $('#fil').innerHTML = '';
     $('#seance-resume').textContent = '';
-    $('#seance-action').innerHTML = '<p class="petit">Lucas n\'a pas encore validé cette séance.</p><button class="btn principal" style="margin-top:12px" id="b-quand-meme">La faire quand même</button>';
+    $('#seance-action').innerHTML = '<p class="petit">Lucas n\'a pas encore validé cette séance.</p><button class="btn principal" style="margin-top:12px" id="b-quand-meme">La faire quand même</button>' + htmlVerifier();
     $('#b-quand-meme').onclick = () => faireQuandMeme(null);
   } else {
     $('#fil').innerHTML = T.map(x => `<i class="${fait(x.e.rep) ? 'fait' : ''}"></i>`).join('');
@@ -3258,7 +3287,7 @@ function dessinerReglages() {
   $('#r-donnees').textContent = (A?.lu_le ? 'Semaine lue à ' + new Date(A.lu_le).toLocaleString('fr-FR', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' }) + '. ' : '') + (R?.genere_le ? 'Historique recalculé le ' + new Date(R.genere_le).toLocaleString('fr-FR', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' }) + '.' : '');
   $('#r-version').textContent = 'Naab ' + VERSION;
 }
-$('#r-rafraichir').onclick = async () => { $('#r-rafraichir').disabled = true; toast('Rechargement…'); await charger(); $('#r-rafraichir').disabled = false; dessinerReglages(); toast('À jour'); };
+$('#r-rafraichir').onclick = async () => { $('#r-rafraichir').disabled = true; toast('Rechargement…'); await charger(true); $('#r-rafraichir').disabled = false; dessinerReglages(); toast(ETAT.accueil === 'ok' ? 'À jour : Excel relu à l\'instant' : 'Pas pu recharger : ' + ETAT.accueil); };
 $('#r-tester').onclick = async () => {
   localStorage.setItem('naab_url', $('#r-url').value.trim()); localStorage.setItem('naab_jeton', $('#r-jeton').value.trim());
   const m = $('#r-msg'); m.className = 'msg'; m.textContent = 'Test…';
@@ -3582,8 +3611,11 @@ function auRetourVisible() {
   if (jourChange || Date.now() - dernierSync > 60e3) {
     dernierSync = Date.now();
     charger(); viderFile();
+    if (ecranActuel === 'seance' && !feuilleOuverte) chargerSeance(jourChoisi);
   }
 }
+// Appli laissée ouverte : nouveau jour ou 3 minutes sans lecture → on relit, sans attendre un retour sur l'appli.
+setInterval(() => { if (document.visibilityState === 'visible' && !feuilleOuverte && !MODIFIE && (iso(new Date()) !== AUJ || Date.now() - dernierSync > 180e3)) auRetourVisible(); }, 30e3);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { try { if (EXO && EXO.modifie) sauverExo(EXO.i, true); } catch (e) { } } auRetourVisible(); });
 window.addEventListener('pageshow', e => { if (e.persisted) auRetourVisible(); });
 if ('serviceWorker' in navigator && !DEMO_LOCAL()) {

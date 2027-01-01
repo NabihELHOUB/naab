@@ -937,3 +937,6 @@ body:has(#e-bienvenue.actif) .retour-flottant,body:has(#e-reglages.actif) .retou
 /* changer d'onglet : immédiat, sans fondu (geste fait cent fois) */
 .ecran{animation:none}
 .semaine .jour.barre{padding-top:4px}.semaine .jour i{flex:none}
+
+/* 01/01/2027 : relire l'Excel de Lucas depuis un jour vide, de repos ou barré */
+.verif-lucas{display:block;margin:14px auto 0;min-height:44px;padding:0 12px}
